@@ -1,0 +1,1374 @@
+import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import {
+  claims,
+  couriers,
+  events,
+  ewalletTransactions,
+  ledger,
+  notifications,
+  orderAssignments,
+  orderItems,
+  orders,
+  scheduleProposals,
+  tickets,
+  users,
+  wasteMaterials,
+} from "@/db/schema";
+import { ensureSeedData } from "@/db/seed";
+import { getAuthUser, type AuthUser } from "@/lib/auth";
+import { materials, missionProgress, missions, stages } from "@/lib/domain";
+
+export const dynamic = "force-dynamic";
+
+const json = (v: unknown, status = 200) =>
+  Response.json(v, { status, headers: { "Cache-Control": "no-store" } });
+
+type Context = {
+  auth: AuthUser;
+  db: ReturnType<typeof getDb>;
+};
+
+async function context(): Promise<Context | null> {
+  const auth = await getAuthUser();
+  if (!auth) return null;
+  await ensureSeedData();
+  return { auth, db: getDb() };
+}
+
+async function snapshot(c: Context) {
+  const { auth, db } = c;
+  const [user] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      phone: users.phone,
+      address: users.address,
+      role: users.role,
+      quizPassed: users.quizPassed,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .where(eq(users.id, auth.id))
+    .limit(1);
+
+  const os = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.userId, auth.id), isNull(orders.deletedAt)))
+    .orderBy(desc(orders.createdAt));
+
+  const cs = await db
+    .select()
+    .from(claims)
+    .where(eq(claims.userId, auth.id));
+
+  const ls = await db
+    .select()
+    .from(ledger)
+    .where(eq(ledger.userId, auth.id))
+    .orderBy(desc(ledger.createdAt));
+
+  const ts = await db
+    .select()
+    .from(tickets)
+    .where(and(eq(tickets.userId, auth.id), isNull(tickets.deletedAt)))
+    .orderBy(desc(tickets.createdAt));
+
+  const ns = await db
+    .select()
+    .from(notifications)
+    .where(eq(notifications.userId, auth.id))
+    .orderBy(desc(notifications.createdAt))
+    .limit(50);
+
+  const ew = await db
+    .select()
+    .from(ewalletTransactions)
+    .where(eq(ewalletTransactions.userId, auth.id))
+    .orderBy(desc(ewalletTransactions.createdAt))
+    .limit(30);
+
+  const allCouriers = await db.select().from(couriers).orderBy(asc(couriers.name));
+  const courierMap = new Map(allCouriers.map((item) => [item.id, item]));
+
+  const hydrated = await Promise.all(
+    os.map(async (o) => {
+      const { internalNotes: _hidden, ...safeOrder } = o;
+      const assigned = o.courierId ? courierMap.get(o.courierId) || null : null;
+      const isActiveForTracking = !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status);
+      return {
+        ...safeOrder,
+        courier: assigned
+          ? {
+              id: assigned.id,
+              name: assigned.name,
+              phone: assigned.phone,
+              vehicle: assigned.vehicle,
+              zone: assigned.zone,
+              ...(isActiveForTracking && assigned.isSharingLocation
+                ? {
+                    isSharingLocation: true,
+                    lastLat: assigned.lastLat,
+                    lastLng: assigned.lastLng,
+                    lastLocationAt: assigned.lastLocationAt,
+                  }
+                : { isSharingLocation: false }),
+            }
+          : null,
+        items: await db
+          .select()
+          .from(orderItems)
+          .where(eq(orderItems.orderId, o.id)),
+        events: await db
+          .select()
+          .from(events)
+          .where(eq(events.orderId, o.id))
+          .orderBy(events.createdAt),
+        proposals: await db
+          .select()
+          .from(scheduleProposals)
+          .where(eq(scheduleProposals.orderId, o.id))
+          .orderBy(desc(scheduleProposals.createdAt)),
+      };
+    }),
+  );
+
+  const operatorQueue =
+    user.role === "operator"
+      ? await Promise.all(
+        (
+          await db
+            .select()
+            .from(orders)
+            .where(isNull(orders.deletedAt))
+            .orderBy(desc(orders.createdAt))
+            .limit(100)
+        ).map(async (o) => {
+          const assigned = o.courierId ? courierMap.get(o.courierId) || null : null;
+          return {
+            ...o,
+            customer: (
+              await db
+                .select({ name: users.name, phone: users.phone })
+                .from(users)
+                .where(eq(users.id, o.userId))
+                .limit(1)
+            )[0],
+            courier: assigned,
+            items: await db
+              .select()
+              .from(orderItems)
+              .where(eq(orderItems.orderId, o.id)),
+            events: await db
+              .select()
+              .from(events)
+              .where(eq(events.orderId, o.id))
+              .orderBy(events.createdAt),
+            assignments: await db
+              .select()
+              .from(orderAssignments)
+              .where(eq(orderAssignments.orderId, o.id))
+              .orderBy(desc(orderAssignments.createdAt)),
+            proposals: await db
+              .select()
+              .from(scheduleProposals)
+              .where(eq(scheduleProposals.orderId, o.id))
+              .orderBy(desc(scheduleProposals.createdAt)),
+          };
+        }),
+      )
+      : [];
+
+  const operatorTickets =
+    user.role === "operator"
+      ? await Promise.all(
+        (
+          await db
+            .select()
+            .from(tickets)
+            .where(isNull(tickets.deletedAt))
+            .orderBy(desc(tickets.createdAt))
+            .limit(100)
+        ).map(async (t) => ({
+          ...t,
+          customer: (
+            await db
+              .select({ name: users.name, phone: users.phone })
+              .from(users)
+              .where(eq(users.id, t.userId))
+              .limit(1)
+          )[0],
+        })),
+      )
+      : [];
+
+  const adminMaterials =
+    user.role === "operator"
+      ? await db.select().from(wasteMaterials).orderBy(asc(wasteMaterials.name))
+      : [];
+
+  const myCourier =
+    user.role === "courier"
+      ? allCouriers.find((item) => item.userId === user.id) || null
+      : null;
+
+  const courierTasks =
+    user.role === "courier" && myCourier
+      ? await Promise.all(
+        (
+          await db
+            .select()
+            .from(orders)
+            .where(and(eq(orders.courierId, myCourier.id), isNull(orders.deletedAt)))
+            .orderBy(desc(orders.createdAt))
+            .limit(50)
+        ).map(async (o) => {
+          const { internalNotes: _hidden, ...safeOrder } = o;
+          return {
+            ...safeOrder,
+            customer: (
+              await db
+                .select({ name: users.name, phone: users.phone })
+                .from(users)
+                .where(eq(users.id, o.userId))
+                .limit(1)
+            )[0],
+            items: await db
+              .select()
+              .from(orderItems)
+              .where(eq(orderItems.orderId, o.id)),
+          };
+        }),
+      )
+      : [];
+
+  return {
+    operatorQueue,
+    operatorTickets,
+    couriers: user.role === "operator" ? allCouriers : [],
+    adminMaterials,
+    courierTasks,
+    user,
+    orders: hydrated,
+    claims: cs,
+    ledger: ls,
+    tickets: ts,
+    notifications: ns,
+    ewalletTransactions: ew,
+    points: ls.reduce((a, x) => a + x.points, 0),
+    balance: ls.reduce((a, x) => a + x.cash, 0),
+  };
+}
+
+export async function GET() {
+  try {
+    const c = await context();
+    if (!c) return json({ authenticated: false }, 401);
+    return json(await snapshot(c));
+  } catch (e) {
+    console.error("GET /api/action error:", e);
+    return json({ error: "Data belum dapat dimuat. Coba kembali." }, 503);
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const origin = req.headers.get("origin");
+    const expectedHost = req.headers.get("x-forwarded-host") || req.headers.get("host") || new URL(req.url).host;
+    if (origin && new URL(origin).host !== expectedHost) {
+      return json({ error: "Asal permintaan tidak valid." }, 403);
+    }
+    if (Number(req.headers.get("content-length") || 0) > 20000) {
+      return json({ error: "Permintaan terlalu besar." }, 413);
+    }
+
+    const c = await context();
+    if (!c) return json({ error: "Silakan masuk terlebih dahulu." }, 401);
+
+    const { auth, db } = c;
+    const b: any = await req.json();
+
+    if (b.action === "profile") {
+      const p = z
+        .object({
+          name: z.string().trim().min(2).max(80),
+          phone: z.string().regex(/^(\+62|0)[0-9]{8,13}$/),
+          address: z.string().trim().min(10).max(500),
+        })
+        .parse(b);
+      await db.update(users).set(p).where(eq(users.id, auth.id));
+    } else if (b.action === "book") {
+      const p = z
+        .object({
+          requestKey: z.string().uuid(),
+          service: z.enum(["Reguler", "Terjadwal"]),
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          slot: z.enum([
+            "08.00–10.00",
+            "10.00–12.00",
+            "13.00–15.00",
+            "15.00–17.00",
+          ]),
+          address: z.string().trim().min(10).max(500),
+          notes: z.string().max(500),
+          lat: z.number().min(-90).max(90),
+          lng: z.number().min(-180).max(180),
+          accuracy: z.number().positive().nullable(),
+          items: z
+            .array(
+              z.object({
+                materialId: z.enum([
+                  "pet",
+                  "cardboard",
+                  "paper",
+                  "metal",
+                  "oil",
+                  "glass",
+                ]),
+                weight: z.number().min(0.1).max(100),
+              }),
+            )
+            .min(1)
+            .max(6),
+        })
+        .parse(b);
+
+      if (!auth.name || !auth.phone) {
+        throw Error(
+          "Lengkapi nama dan nomor telepon pada profil sebelum memesan.",
+        );
+      }
+
+      const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+      }).format(new Date());
+
+      if (
+        !Number.isFinite(Date.parse(p.date + "T12:00:00+07:00")) ||
+        new Date(p.date + "T12:00:00+07:00").toISOString().slice(0, 10) !==
+        p.date
+      ) {
+        throw Error("Tanggal tidak valid.");
+      }
+
+      if (
+        p.date < today ||
+        p.date > new Date(Date.now() + 31 * 864e5).toISOString().slice(0, 10)
+      ) {
+        throw Error("Pilih tanggal dalam 30 hari ke depan.");
+      }
+
+      if (
+        p.date === today &&
+        Number(p.slot.slice(0, 2)) <=
+        Number(
+          new Intl.DateTimeFormat("en-GB", {
+            hour: "2-digit",
+            timeZone: "Asia/Jakarta",
+            hour12: false,
+          }).format(new Date()),
+        )
+      ) {
+        throw Error("Jam penjemputan telah lewat. Pilih slot berikutnya.");
+      }
+
+      if (new Set(p.items.map((x) => x.materialId)).size !== p.items.length) {
+        throw Error("Jenis sampah tidak boleh berulang.");
+      }
+
+      if (p.lat < -1.15 || p.lat > -0.7 || p.lng < 100.2 || p.lng > 100.6) {
+        throw Error("Titik berada di luar area rintisan Kota Padang.");
+      }
+
+      await db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: orders.id })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.userId, auth.id),
+              eq(orders.requestKey, p.requestKey),
+            ),
+          )
+          .limit(1);
+
+        if (existing.length > 0) return;
+
+        const [createdOrder] = await tx
+          .insert(orders)
+          .values({
+            userId: auth.id,
+            requestKey: p.requestKey,
+            service: p.service,
+            date: p.date,
+            slot: p.slot,
+            address: p.address,
+            notes: p.notes,
+            lat: p.lat,
+            lng: p.lng,
+            accuracy: p.accuracy,
+            fee: p.service === "Reguler" ? 15000 : 12000,
+          })
+          .returning({ id: orders.id });
+
+        await tx.insert(orderItems).values(
+          p.items.map((x) => {
+            const m = materials.find((item) => item.id === x.materialId)!;
+            return {
+              orderId: createdOrder.id,
+              materialId: m.id,
+              estimatedWeight: x.weight,
+              priceSnapshot: m.price,
+              pointsSnapshot: m.points,
+            };
+          }),
+        );
+
+        await tx.insert(events).values({
+          orderId: createdOrder.id,
+          status: "Diajukan",
+          actorId: auth.id,
+        });
+
+        await tx.insert(notifications).values({
+          userId: auth.id,
+          orderId: createdOrder.id,
+          sender: "sistem",
+          title: "Permintaan penjemputan diterima",
+          message: `Jadwal ${p.date} (${p.slot}) di ${p.address.slice(0, 60)} menunggu konfirmasi petugas.`,
+        });
+      });
+    } else if (b.action === "quiz") {
+      if (JSON.stringify(b.answers) !== JSON.stringify(["b", "c", "a"])) {
+        throw Error(
+          "Masih ada jawaban yang kurang tepat. Baca kembali panduan pemilahan.",
+        );
+      }
+      await db
+        .update(users)
+        .set({ quizPassed: 1 })
+        .where(eq(users.id, auth.id));
+    } else if (b.action === "claim") {
+      const s = await snapshot(c);
+      const m = missions.find((item) => item.id === b.missionId);
+      if (!m || missionProgress(m, s.user, s.orders) < m.target) {
+        throw Error("Misi belum selesai.");
+      }
+      await db.transaction(async (tx) => {
+        await tx.insert(claims).values({
+          userId: auth.id,
+          missionId: m.id,
+        });
+        await tx.insert(ledger).values({
+          userId: auth.id,
+          reference: `${auth.id}:mission:${m.id}`,
+          title: `Misi: ${m.title}`,
+          points: m.reward,
+          cash: 0,
+        });
+      });
+    } else if (
+      b.action === "cancel" ||
+      b.action === "reschedule" ||
+      b.action === "rate"
+    ) {
+      const orderId = z.string().uuid().parse(b.orderId);
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.userId, auth.id)))
+        .limit(1);
+
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+
+      if (b.action === "rate") {
+        if (o.status !== "Selesai" || o.rating) {
+          throw Error("Ulasan hanya untuk pesanan selesai yang belum dinilai.");
+        }
+        const rating = z.number().int().min(1).max(5).parse(b.rating);
+        await db
+          .update(orders)
+          .set({ rating })
+          .where(and(eq(orders.id, o.id), eq(orders.status, "Selesai")));
+      } else {
+        if (o.status !== "Diajukan") {
+          throw Error(
+            "Pesanan sudah diproses. Hubungi bantuan untuk perubahan.",
+          );
+        }
+        if (b.action === "cancel") {
+          await db.transaction(async (tx) => {
+            const updated = await tx
+              .update(orders)
+              .set({ status: "Dibatalkan" })
+              .where(and(eq(orders.id, o.id), eq(orders.status, "Diajukan")))
+              .returning({ id: orders.id });
+            if (updated.length > 0) {
+              await tx.insert(events).values({
+                orderId: o.id,
+                status: "Dibatalkan",
+                actorId: auth.id,
+              });
+            }
+          });
+        } else {
+          const date = z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .parse(b.date);
+          if (
+            !Number.isFinite(Date.parse(date + "T12:00:00+07:00")) ||
+            new Date(date + "T12:00:00+07:00").toISOString().slice(0, 10) !==
+            date
+          ) {
+            throw Error("Tanggal tidak valid.");
+          }
+          if (
+            date <= new Date().toISOString().slice(0, 10) ||
+            date > new Date(Date.now() + 31 * 864e5).toISOString().slice(0, 10)
+          ) {
+            throw Error("Pilih jadwal besok hingga 30 hari ke depan.");
+          }
+          await db
+            .update(orders)
+            .set({ date })
+            .where(and(eq(orders.id, o.id), eq(orders.status, "Diajukan")));
+        }
+      }
+    } else if (b.action === "ticket") {
+      const message = z.string().trim().min(10).max(2000).parse(b.message);
+      let linkedOrderId: string | null = null;
+      if (b.orderId) {
+        const oid = z.string().uuid().parse(b.orderId);
+        const [owned] = await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(and(eq(orders.id, oid), eq(orders.userId, auth.id)))
+          .limit(1);
+        if (!owned) return json({ error: "Pesanan tidak ditemukan." }, 404);
+        linkedOrderId = owned.id;
+      }
+      await db.insert(tickets).values({
+        userId: auth.id,
+        orderId: linkedOrderId,
+        message,
+      });
+    } else if (b.action === "resolveTicket" || b.action === "replyTicket") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const ticketId = z.string().uuid().parse(b.ticketId);
+      const nextStatus = z
+        .enum(["Terbuka", "Diproses", "Selesai"])
+        .catch("Selesai")
+        .parse(b.status);
+      const reply = z.string().trim().max(2000).optional().parse(b.adminReply);
+
+      const [updated] = await db
+        .update(tickets)
+        .set({
+          status: nextStatus,
+          ...(reply !== undefined ? { adminReply: reply, repliedAt: new Date() } : {}),
+        })
+        .where(eq(tickets.id, ticketId))
+        .returning();
+      if (!updated) return json({ error: "Tiket tidak ditemukan." }, 404);
+
+      if (reply) {
+        await db.insert(notifications).values({
+          userId: updated.userId,
+          orderId: updated.orderId,
+          sender: "sistem",
+          title: `Balasan Bantuan (${nextStatus})`,
+          message: reply,
+        });
+      }
+    } else if (b.action === "confirmAndAssign") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          courierId: z.string().uuid(),
+          officialDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          officialSlot: z.enum([
+            "08.00–10.00",
+            "10.00–12.00",
+            "13.00–15.00",
+            "15.00–17.00",
+          ]),
+          reason: z.string().trim().max(300).optional().default(""),
+        })
+        .parse(b);
+
+      await db.transaction(async (tx) => {
+        const [o] = await tx
+          .select()
+          .from(orders)
+          .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
+          .limit(1);
+        if (!o) throw Error("Pesanan tidak ditemukan.");
+        if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+          throw Error("Pesanan sudah berakhir.");
+        }
+
+        const [courier] = await tx
+          .select()
+          .from(couriers)
+          .where(eq(couriers.id, p.courierId))
+          .limit(1);
+        if (!courier || !courier.isActive) {
+          throw Error("Kurir tidak ditemukan atau sedang nonaktif.");
+        }
+
+        const activeOnSlot = await tx
+          .select({ id: orders.id })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.courierId, courier.id),
+              eq(orders.date, p.officialDate),
+              eq(orders.slot, p.officialSlot),
+              ne(orders.id, o.id),
+              isNull(orders.deletedAt),
+            ),
+          );
+        const activeCount = activeOnSlot.length;
+        if (activeCount >= 3) {
+          throw Error(
+            `Kapasitas ${courier.name} pada ${p.officialDate} (${p.officialSlot}) sudah penuh (maks 3 pesanan). Usulkan slot lain.`,
+          );
+        }
+
+        const isReassign = !!o.courierId && o.courierId !== courier.id;
+        if (isReassign && !p.reason) {
+          throw Error("Isi alasan penggantian kurir.");
+        }
+
+        const nextStatus = o.status === "Diajukan" ? "Dikonfirmasi" : o.status;
+        await tx
+          .update(orders)
+          .set({
+            courierId: courier.id,
+            officialDate: p.officialDate,
+            officialSlot: p.officialSlot,
+            date: p.officialDate,
+            slot: p.officialSlot,
+            status: nextStatus,
+          })
+          .where(eq(orders.id, o.id));
+
+        await tx.insert(orderAssignments).values({
+          orderId: o.id,
+          courierId: courier.id,
+          previousCourierId: o.courierId,
+          assignedBy: auth.id,
+          reason: p.reason || (isReassign ? "Penggantian kurir" : "Penugasan awal"),
+        });
+
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: nextStatus,
+          actorId: auth.id,
+          reason: p.reason,
+          note: `Kurir: ${courier.name} (${p.officialDate} · ${p.officialSlot})`,
+        });
+
+        await tx.insert(notifications).values({
+          userId: o.userId,
+          orderId: o.id,
+          sender: "sistem",
+          title: isReassign ? "Kurir penjemputan diperbarui" : "Jadwal & kurir dikonfirmasi",
+          message: `Jadwal resmi: ${p.officialDate} (${p.officialSlot}). Petugas: ${courier.name} (${courier.phone}).`,
+        });
+      });
+    } else if (b.action === "proposeSchedule") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          proposedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          proposedSlot: z.enum([
+            "08.00–10.00",
+            "10.00–12.00",
+            "13.00–15.00",
+            "15.00–17.00",
+          ]),
+          reason: z.string().trim().min(5, "Alasan usulan minimal 5 karakter.").max(300),
+        })
+        .parse(b);
+
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
+        .limit(1);
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+
+      const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(scheduleProposals)
+          .set({ status: "Kedaluwarsa" })
+          .where(
+            and(
+              eq(scheduleProposals.orderId, o.id),
+              eq(scheduleProposals.status, "Menunggu"),
+            ),
+          );
+        await tx.insert(scheduleProposals).values({
+          orderId: o.id,
+          proposedDate: p.proposedDate,
+          proposedSlot: p.proposedSlot,
+          reason: p.reason,
+          expiresAt,
+          proposedBy: auth.id,
+        });
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: o.status,
+          actorId: auth.id,
+          reason: p.reason,
+          note: `Usulan jadwal: ${p.proposedDate} (${p.proposedSlot})`,
+        });
+        await tx.insert(notifications).values({
+          userId: o.userId,
+          orderId: o.id,
+          sender: "sistem",
+          title: "Usulan perubahan jadwal",
+          message: `Admin mengusulkan jadwal ${p.proposedDate} (${p.proposedSlot}). Alasan: ${p.reason}`,
+        });
+      });
+    } else if (b.action === "respondProposal") {
+      const p = z
+        .object({
+          proposalId: z.string().uuid(),
+          decision: z.enum(["Diterima", "Ditolak"]),
+        })
+        .parse(b);
+
+      await db.transaction(async (tx) => {
+        const [prop] = await tx
+          .select()
+          .from(scheduleProposals)
+          .where(eq(scheduleProposals.id, p.proposalId))
+          .limit(1);
+        if (!prop) throw Error("Usulan jadwal tidak ditemukan.");
+
+        const [o] = await tx
+          .select()
+          .from(orders)
+          .where(and(eq(orders.id, prop.orderId), eq(orders.userId, auth.id)))
+          .limit(1);
+        if (!o) throw Error("Pesanan tidak ditemukan.");
+        if (prop.status !== "Menunggu") {
+          throw Error("Usulan jadwal sudah ditanggapi.");
+        }
+        if (new Date(prop.expiresAt) < new Date()) {
+          await tx
+            .update(scheduleProposals)
+            .set({ status: "Kedaluwarsa" })
+            .where(eq(scheduleProposals.id, prop.id));
+          throw Error("Usulan jadwal sudah kedaluwarsa.");
+        }
+
+        if (p.decision === "Diterima") {
+          if (o.courierId) {
+            const conflicts = await tx
+              .select({ id: orders.id })
+              .from(orders)
+              .where(
+                and(
+                  eq(orders.courierId, o.courierId),
+                  eq(orders.date, prop.proposedDate),
+                  eq(orders.slot, prop.proposedSlot),
+                  ne(orders.id, o.id),
+                  isNull(orders.deletedAt),
+                ),
+              );
+            if (conflicts.length >= 3) {
+              throw Error("Kapasitas slot usulan baru saja penuh. Menunggu usulan ulang Admin.");
+            }
+          }
+          await tx
+            .update(orders)
+            .set({
+              date: prop.proposedDate,
+              slot: prop.proposedSlot,
+              officialDate: prop.proposedDate,
+              officialSlot: prop.proposedSlot,
+              status: o.status === "Diajukan" ? "Dikonfirmasi" : o.status,
+            })
+            .where(eq(orders.id, o.id));
+        }
+
+        await tx
+          .update(scheduleProposals)
+          .set({ status: p.decision, respondedAt: new Date() })
+          .where(eq(scheduleProposals.id, prop.id));
+
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: p.decision === "Diterima" ? "Dikonfirmasi" : o.status,
+          actorId: auth.id,
+          note: `Pelanggan ${p.decision.toLowerCase()} usulan jadwal ${prop.proposedDate} (${prop.proposedSlot})`,
+        });
+      });
+    } else if (b.action === "requestPinCorrection") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          note: z.string().trim().min(5).max(300),
+        })
+        .parse(b);
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(eq(orders.id, p.orderId))
+        .limit(1);
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(orders)
+          .set({ needsPinCorrection: true, pinCorrectionNote: p.note })
+          .where(eq(orders.id, o.id));
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: o.status,
+          actorId: auth.id,
+          reason: p.note,
+          note: "Admin meminta koreksi pin/petunjuk lokasi",
+        });
+        await tx.insert(notifications).values({
+          userId: o.userId,
+          orderId: o.id,
+          sender: "sistem",
+          title: "Mohon periksa titik jemput",
+          message: p.note,
+        });
+      });
+    } else if (b.action === "correctPin") {
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          lat: z.number().min(-90).max(90),
+          lng: z.number().min(-180).max(180),
+          address: z.string().trim().min(10).max(500),
+          notes: z.string().max(500).optional(),
+        })
+        .parse(b);
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, p.orderId), eq(orders.userId, auth.id)))
+        .limit(1);
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(orders)
+          .set({
+            lat: p.lat,
+            lng: p.lng,
+            address: p.address,
+            ...(p.notes !== undefined ? { notes: p.notes } : {}),
+            needsPinCorrection: false,
+            pinCorrectionNote: "",
+          })
+          .where(eq(orders.id, o.id));
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: o.status,
+          actorId: auth.id,
+          note: "Pelanggan memperbarui pin dan petunjuk alamat",
+        });
+      });
+    } else if (b.action === "failPickup") {
+      if (auth.role !== "operator" && auth.role !== "courier") {
+        return json({ error: "Akses khusus petugas." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          reason: z.string().trim().min(5, "Alasan gagal jemput minimal 5 karakter.").max(300),
+        })
+        .parse(b);
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(eq(orders.id, p.orderId))
+        .limit(1);
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(orders)
+          .set({ status: "Gagal jemput", failureReason: p.reason })
+          .where(eq(orders.id, o.id));
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: "Gagal jemput",
+          actorId: auth.id,
+          reason: p.reason,
+        });
+        await tx.insert(notifications).values({
+          userId: o.userId,
+          orderId: o.id,
+          sender: "driver",
+          title: "Penjemputan gagal dilakukan",
+          message: `Alasan: ${p.reason}`,
+        });
+      });
+    } else if (b.action === "updateCourierLocation" || b.action === "stopCourierLocation") {
+      if (auth.role !== "courier") {
+        return json({ error: "Akses khusus Kurir." }, 403);
+      }
+      const [myCourier] = await db
+        .select()
+        .from(couriers)
+        .where(eq(couriers.userId, auth.id))
+        .limit(1);
+      if (!myCourier) return json({ error: "Profil kurir belum ditautkan." }, 404);
+
+      if (b.action === "stopCourierLocation") {
+        await db
+          .update(couriers)
+          .set({ isSharingLocation: false })
+          .where(eq(couriers.id, myCourier.id));
+      } else {
+        const p = z
+          .object({
+            lat: z.number().min(-90).max(90),
+            lng: z.number().min(-180).max(180),
+          })
+          .parse(b);
+        await db
+          .update(couriers)
+          .set({
+            isSharingLocation: true,
+            lastLat: p.lat,
+            lastLng: p.lng,
+            lastLocationAt: new Date(),
+          })
+          .where(eq(couriers.id, myCourier.id));
+      }
+    } else if (b.action === "reorderStops") {
+      if (auth.role !== "operator" && auth.role !== "courier") {
+        return json({ error: "Akses khusus petugas." }, 403);
+      }
+      const p = z
+        .object({
+          orderIds: z.array(z.string().uuid()).min(1).max(50),
+        })
+        .parse(b);
+      await db.transaction(async (tx) => {
+        for (let idx = 0; idx < p.orderIds.length; idx++) {
+          await tx
+            .update(orders)
+            .set({ routeOrder: idx + 1 })
+            .where(eq(orders.id, p.orderIds[idx]));
+        }
+      });
+    } else if (b.action === "saveInternalNote") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          internalNotes: z.string().max(1000),
+        })
+        .parse(b);
+      await db
+        .update(orders)
+        .set({ internalNotes: p.internalNotes })
+        .where(eq(orders.id, p.orderId));
+    } else if (b.action === "upsertCourier") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          id: z.string().uuid().optional(),
+          name: z.string().trim().min(2).max(80),
+          phone: z.string().trim().regex(/^(\+62|0)[0-9]{8,13}$/),
+          zone: z.string().trim().min(2).max(60),
+          vehicle: z.string().trim().min(2).max(60),
+          isActive: z.boolean().optional().default(true),
+        })
+        .parse(b);
+      if (p.id) {
+        await db
+          .update(couriers)
+          .set({
+            name: p.name,
+            phone: p.phone,
+            zone: p.zone,
+            vehicle: p.vehicle,
+            isActive: p.isActive,
+          })
+          .where(eq(couriers.id, p.id));
+      } else {
+        await db.insert(couriers).values({
+          name: p.name,
+          phone: p.phone,
+          zone: p.zone,
+          vehicle: p.vehicle,
+          isActive: p.isActive,
+        });
+      }
+    } else if (b.action === "upsertMaterial") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          id: z.string().trim().min(2).max(40).regex(/^[a-z0-9-]+$/),
+          name: z.string().trim().min(2).max(120),
+          category: z.string().trim().min(2).max(60),
+          price: z.number().int().min(0),
+          points: z.number().int().min(0),
+          preparation: z.string().trim().min(5).max(500),
+        })
+        .parse(b);
+      await db
+        .insert(wasteMaterials)
+        .values({ ...p, isActive: true, deletedAt: null })
+        .onConflictDoUpdate({
+          target: wasteMaterials.id,
+          set: {
+            name: p.name,
+            category: p.category,
+            price: p.price,
+            points: p.points,
+            preparation: p.preparation,
+          },
+        });
+    } else if (b.action === "archiveMaterial" || b.action === "restoreMaterial") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const id = z.string().min(1).parse(b.id);
+      const isRestore = b.action === "restoreMaterial";
+      await db
+        .update(wasteMaterials)
+        .set({
+          deletedAt: isRestore ? null : new Date(),
+          isActive: isRestore,
+        })
+        .where(eq(wasteMaterials.id, id));
+    } else if (b.action === "operate") {
+      if (auth.role !== "operator" && auth.role !== "courier") {
+        return json({ error: "Akses khusus petugas." }, 403);
+      }
+      const orderId = z.string().uuid().parse(b.orderId);
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .limit(1);
+      if (!o) throw Error("Pesanan tidak ditemukan.");
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      const currentIdx = stages.indexOf(o.status);
+      const targetIdx = stages.indexOf(b.status);
+      if (targetIdx <= currentIdx || targetIdx === -1) {
+        throw Error("Urutan status tidak valid.");
+      }
+      const next = b.status;
+
+      if (next === "Selesai") {
+        if (auth.role !== "operator") {
+          return json({ error: "Pengesahan timbang khusus Admin." }, 403);
+        }
+        const measured = z
+          .array(
+            z.object({
+              materialId: z.string().min(1),
+              weight: z.number().min(0).max(100),
+            }),
+          )
+          .min(1)
+          .max(6)
+          .parse(b.items);
+
+        const quoted = await db
+          .select()
+          .from(orderItems)
+          .where(eq(orderItems.orderId, o.id));
+
+        if (
+          measured.length !== quoted.length ||
+          new Set(measured.map((i) => i.materialId)).size !== measured.length ||
+          measured.some(
+            (i) => !quoted.find((q) => q.materialId === i.materialId),
+          )
+        ) {
+          throw Error("Hasil penimbangan harus sesuai jenis sampah pesanan.");
+        }
+
+        const total = measured.reduce(
+          (a, i) => {
+            const q = quoted.find((item) => item.materialId === i.materialId)!;
+            return {
+              weight: a.weight + i.weight,
+              cash: a.cash + i.weight * q.priceSnapshot,
+              points: a.points + Math.floor(i.weight * q.pointsSnapshot),
+            };
+          },
+          { weight: 0, cash: 0, points: 0 },
+        );
+        const cash = total.weight > 0 ? Math.max(0, Math.round(total.cash) - o.fee) : 0;
+
+        await db.transaction(async (tx) => {
+          const updated = await tx
+            .update(orders)
+            .set({
+              status: "Selesai",
+              actualWeight: total.weight,
+              actualCash: cash,
+              actualPoints: total.points,
+            })
+            .where(and(eq(orders.id, o.id), eq(orders.status, o.status)))
+            .returning({ id: orders.id });
+
+          if (updated.length === 0) {
+            throw Error("Pesanan sudah diproses oleh petugas lain.");
+          }
+
+          await tx
+            .insert(ledger)
+            .values({
+              userId: o.userId,
+              reference: `settlement:${o.id}`,
+              title: `Penjemputan ${o.id.slice(0, 8)}`,
+              points: total.points,
+              cash,
+            })
+            .onConflictDoNothing();
+
+          for (const item of measured) {
+            await tx
+              .update(orderItems)
+              .set({ actualWeight: item.weight })
+              .where(
+                and(
+                  eq(orderItems.orderId, o.id),
+                  eq(orderItems.materialId, item.materialId),
+                ),
+              );
+          }
+
+          await tx.insert(events).values({
+            orderId: o.id,
+            status: next,
+            actorId: auth.id,
+          });
+
+          await tx.insert(notifications).values({
+            userId: o.userId,
+            orderId: o.id,
+            sender: "driver",
+            title: "Penjemputan selesai & saldo masuk",
+            message: `Berat terverifikasi ${total.weight.toFixed(1)} kg. Saldo Rp ${cash.toLocaleString("id-ID")} & +${total.points} SampPoints telah ditambahkan.`,
+          });
+        });
+      } else {
+        await db.transaction(async (tx) => {
+          const updated = await tx
+            .update(orders)
+            .set({ status: next })
+            .where(and(eq(orders.id, o.id), eq(orders.status, o.status)))
+            .returning({ id: orders.id });
+
+          if (updated.length === 0) {
+            throw Error("Status pesanan sudah berubah.");
+          }
+
+          await tx.insert(events).values({
+            orderId: o.id,
+            status: next,
+            actorId: auth.id,
+          });
+
+          const statusMsgs: Record<string, string> = {
+            Dikonfirmasi: "Petugas telah mengonfirmasi jadwal penjemputanmu.",
+            "Menuju lokasi": "Driver sedang dalam perjalanan menuju titik jemputmu.",
+            Penimbangan: "Driver sudah tiba dan sedang melakukan penimbangan sampah.",
+          };
+
+          await tx.insert(notifications).values({
+            userId: o.userId,
+            orderId: o.id,
+            sender: "driver",
+            title: `Status pesanan: ${next}`,
+            message: statusMsgs[next] || `Pesanan diperbarui ke tahap ${next}.`,
+          });
+        });
+      }
+    } else if (b.action === "readNotifications") {
+      if (b.notificationId) {
+        const nid = z.string().uuid().parse(b.notificationId);
+        await db
+          .update(notifications)
+          .set({ isRead: true })
+          .where(and(eq(notifications.id, nid), eq(notifications.userId, auth.id)));
+      } else {
+        await db
+          .update(notifications)
+          .set({ isRead: true })
+          .where(eq(notifications.userId, auth.id));
+      }
+    } else if (b.action === "sendMessage") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus operator/driver." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          message: z.string().trim().min(3, "Pesan minimal 3 karakter.").max(500),
+        })
+        .parse(b);
+      const [o] = await db
+        .select({ id: orders.id, userId: orders.userId })
+        .from(orders)
+        .where(eq(orders.id, p.orderId))
+        .limit(1);
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+      await db.insert(notifications).values({
+        userId: o.userId,
+        orderId: o.id,
+        sender: "driver",
+        title: `Pesan dari Driver (${auth.name || "Petugas SampPick"})`,
+        message: p.message,
+      });
+    } else if (b.action === "ewalletRedeem") {
+      const p = z
+        .object({
+          kind: z.enum(["redeem_points", "withdraw_cash"]),
+          provider: z.enum(["GoPay", "OVO", "DANA", "ShopeePay"]),
+          phoneNumber: z
+            .string()
+            .trim()
+            .regex(/^(\+62|0)[0-9]{8,13}$/, "Nomor E-Wallet tidak valid."),
+          amount: z.number().int().positive(),
+        })
+        .parse(b);
+
+      await db.transaction(async (tx) => {
+        const rows = await tx
+          .select({ points: ledger.points, cash: ledger.cash })
+          .from(ledger)
+          .where(eq(ledger.userId, auth.id));
+        const currentPoints = rows.reduce((a, r) => a + r.points, 0);
+        const currentCash = rows.reduce((a, r) => a + r.cash, 0);
+        const ref = `ewallet:${crypto.randomUUID()}`;
+
+        if (p.kind === "redeem_points") {
+          if (p.amount < 50) throw Error("Penukaran minimal 50 SampPoints.");
+          if (p.amount > currentPoints) throw Error("SampPoints tidak mencukupi.");
+          const idr = p.amount * 100;
+
+          await tx.insert(ledger).values({
+            userId: auth.id,
+            reference: ref,
+            title: `Tukar ${p.amount} SampPoints ke ${p.provider} (Beta)`,
+            points: -p.amount,
+            cash: 0,
+          });
+          await tx.insert(ewalletTransactions).values({
+            userId: auth.id,
+            provider: p.provider,
+            phoneNumber: p.phoneNumber,
+            kind: "redeem_points",
+            pointsUsed: p.amount,
+            amountIdr: idr,
+            status: "Berhasil (Beta)",
+            reference: ref,
+          });
+          await tx.insert(notifications).values({
+            userId: auth.id,
+            sender: "sistem",
+            title: `Penukaran ${p.provider} Berhasil (Beta)`,
+            message: `${p.amount} SampPoints ditukar menjadi Rp ${idr.toLocaleString("id-ID")} ke ${p.provider} (${p.phoneNumber}).`,
+          });
+        } else {
+          if (p.amount < 10000) throw Error("Penarikan saldo minimal Rp 10.000.");
+          if (p.amount > currentCash) throw Error("Saldo tunai tidak mencukupi.");
+
+          await tx.insert(ledger).values({
+            userId: auth.id,
+            reference: ref,
+            title: `Tarik saldo ke ${p.provider} (Beta)`,
+            points: 0,
+            cash: -p.amount,
+          });
+          await tx.insert(ewalletTransactions).values({
+            userId: auth.id,
+            provider: p.provider,
+            phoneNumber: p.phoneNumber,
+            kind: "withdraw_cash",
+            pointsUsed: 0,
+            amountIdr: p.amount,
+            status: "Berhasil (Beta)",
+            reference: ref,
+          });
+          await tx.insert(notifications).values({
+            userId: auth.id,
+            sender: "sistem",
+            title: `Pencairan ${p.provider} Berhasil (Beta)`,
+            message: `Saldo Rp ${p.amount.toLocaleString("id-ID")} dikirim ke ${p.provider} (${p.phoneNumber}) dalam mode uji coba.`,
+          });
+        }
+      });
+    } else {
+      throw Error("Tindakan tidak tersedia.");
+    }
+
+    return json(await snapshot(c));
+  } catch (e: any) {
+    if (e instanceof z.ZodError) {
+      return json(
+        {
+          error:
+            "Periksa isian. Nama, telepon, alamat, tanggal, dan berat harus valid.",
+        },
+        400,
+      );
+    }
+    if (e?.code === "23505" || /unique|constraint/i.test(e?.message || "")) {
+      return json(
+        {
+          error:
+            "Tindakan sudah tercatat. Muat ulang untuk melihat data terbaru.",
+        },
+        409,
+      );
+    }
+    if (/DATABASE_URL|ECONNREFUSED|connection/i.test(e?.message || "")) {
+      return json(
+        { error: "Layanan data belum tersedia. Silakan coba kembali." },
+        503,
+      );
+    }
+    return json(
+      { error: e?.message || "Permintaan gagal. Silakan coba kembali." },
+      400,
+    );
+  }
+}
