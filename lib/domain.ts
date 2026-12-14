@@ -98,13 +98,19 @@ export const missions = [
     id: "cardboard-cycle",
     title: "Kardus kembali berguna",
     desc: "Lipat dan kumpulkan 2 kg kardus kering. Berat dihitung setelah petugas menimbangnya.",
-    reward: 75, target: 2, label: "kg kardus terverifikasi", kind: "cardboard",
+    reward: 75,
+    target: 2,
+    label: "kg kardus terverifikasi",
+    kind: "cardboard",
   },
   {
     id: "variety",
     title: "Kenali tiga material",
     desc: "Setorkan tiga jenis material berbeda. Kamu bisa mengumpulkannya dalam beberapa penjemputan.",
-    reward: 120, target: 3, label: "jenis terverifikasi", kind: "variety",
+    reward: 120,
+    target: 3,
+    label: "jenis terverifikasi",
+    kind: "variety",
   },
 ];
 export const stages = [
@@ -143,14 +149,20 @@ export function estimate(
 }
 export function missionProgress(m: any, user: any, orders: any[]) {
   const done = orders.filter((o) => o.status === "Selesai");
-  if (m.kind === "profile") return user.name && user.phone && user.address ? 1 : 0;
+  if (m.kind === "profile")
+    return user.name && user.phone && user.address ? 1 : 0;
   if (m.kind === "quiz") return user.quizPassed;
-  if (m.kind === "weight") return done.reduce((sum, order) => sum + order.actualWeight, 0);
+  if (m.kind === "weight")
+    return done.reduce((sum, order) => sum + order.actualWeight, 0);
   if (m.kind === "orders") return done.length;
-  const items = done.flatMap(order => order.items || []).filter(item => item.actualWeight > 0);
-  if (m.kind === "variety") return new Set(items.map(item => item.materialId)).size;
+  const items = done
+    .flatMap((order) => order.items || [])
+    .filter((item) => item.actualWeight > 0);
+  if (m.kind === "variety")
+    return new Set(items.map((item) => item.materialId)).size;
   if (m.kind === "cardboard") {
-    return items.filter(item => item.materialId === "cardboard")
+    return items
+      .filter((item) => item.materialId === "cardboard")
       .reduce((sum, item) => sum + item.actualWeight, 0);
   }
   return 0;
