@@ -7,10 +7,14 @@ import { HomeMotion, MaterialDeck } from "./deck";
 
 const MapView = dynamic(
   () => import("@/components/google-map-view").then((m) => m.GoogleMapView),
-  { ssr: false, loading: () => <div className="map" style={{ minHeight: 270 }} /> },
+  {
+    ssr: false,
+    loading: () => <div className="map" style={{ minHeight: 270 }} />,
+  },
 );
 const DashboardInsights = dynamic(
-  () => import("@/components/dashboard-insights").then((m) => m.DashboardInsights),
+  () =>
+    import("@/components/dashboard-insights").then((m) => m.DashboardInsights),
   { ssr: false },
 );
 const TeamProfile = dynamic(
@@ -102,7 +106,11 @@ const fresh = {
   points: 0,
   balance: 0,
 };
-export default function SampPick({ initialPage = "dashboard" }: { initialPage?: string }) {
+export default function SampPick({
+  initialPage = "dashboard",
+}: {
+  initialPage?: string;
+}) {
   const [page, setPage] = useState(initialPage),
     [data, setData] = useState<any>(fresh),
     [loading, setLoading] = useState(true),
@@ -156,14 +164,19 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
         setData(fresh);
       } else if (!r.ok) throw Error(d.error);
       else {
-        if (entry === "daftar") toast("Akun SampPick ini sudah terdaftar. Selamat datang kembali.");
+        if (entry === "daftar")
+          toast("Akun SampPick ini sudah terdaftar. Selamat datang kembali.");
         setData(d);
         setAuth(true);
-        setAddress(previous => previous || d.user.address || "");
+        setAddress((previous) => previous || d.user.address || "");
       }
       if (entry) {
         url.searchParams.delete("akses");
-        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+        window.history.replaceState(
+          null,
+          "",
+          url.pathname + url.search + url.hash,
+        );
       }
     } catch (e: any) {
       setLoadError(e.message || "Koneksi gagal. Silakan coba lagi.");
@@ -173,13 +186,23 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
   }
   useEffect(() => {
     refresh();
-    const isBookingReturn = location.hash === "#booking" && new URLSearchParams(location.search).has("akses");
+    const isBookingReturn =
+      location.hash === "#booking" &&
+      new URLSearchParams(location.search).has("akses");
     const draft = isBookingReturn ? takeBooking() : undefined;
     if (draft) {
-      setStep(draft.step); setService(draft.service); setWeights(draft.weights);
-      setAddress(draft.address); setNotes(draft.notes); setPickupDate(draft.pickupDate);
-      setSlot(draft.slot); setLat(draft.lat); setLng(draft.lng); setAccuracy(draft.accuracy);
-      setPinConfirmed(draft.pinConfirmed); setRequestKey(draft.requestKey);
+      setStep(draft.step);
+      setService(draft.service);
+      setWeights(draft.weights);
+      setAddress(draft.address);
+      setNotes(draft.notes);
+      setPickupDate(draft.pickupDate);
+      setSlot(draft.slot);
+      setLat(draft.lat);
+      setLng(draft.lng);
+      setAccuracy(draft.accuracy);
+      setPinConfirmed(draft.pinConfirmed);
+      setRequestKey(draft.requestKey);
     } else setRequestKey(crypto.randomUUID());
     const sync = () => {
       const hash = location.hash.slice(1);
@@ -187,7 +210,12 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
         setPage(initialPage);
         return;
       }
-      if (!hash || nav.some((n) => n[0] === hash) || hash === "operations" || hash === "courier") {
+      if (
+        !hash ||
+        nav.some((n) => n[0] === hash) ||
+        hash === "operations" ||
+        hash === "courier"
+      ) {
         setPage(hash || initialPage || "dashboard");
         setMobile(false);
         window.scrollTo({ top: 0, behavior: "instant" });
@@ -238,13 +266,21 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
       setBusy(false);
     }
   }
-  const [geoResults, setGeoResults] = useState<{ label: string; lat: number; lng: number }[]>([]),
+  const [geoResults, setGeoResults] = useState<
+      { label: string; lat: number; lng: number }[]
+    >([]),
     [geoBusy, setGeoBusy] = useState(false),
-    [ewKind, setEwKind] = useState<"redeem_points" | "withdraw_cash">("redeem_points"),
-    [ewProvider, setEwProvider] = useState<"GoPay" | "OVO" | "DANA" | "ShopeePay">("GoPay"),
+    [ewKind, setEwKind] = useState<"redeem_points" | "withdraw_cash">(
+      "redeem_points",
+    ),
+    [ewProvider, setEwProvider] = useState<
+      "GoPay" | "OVO" | "DANA" | "ShopeePay"
+    >("GoPay"),
     [ewPhone, setEwPhone] = useState(""),
     [ewAmount, setEwAmount] = useState("100");
-  const unreadCount = (data.notifications || []).filter((n: any) => !n.isRead).length;
+  const unreadCount = (data.notifications || []).filter(
+    (n: any) => !n.isRead,
+  ).length;
 
   useEffect(() => {
     if (data.user?.phone && !ewPhone) {
@@ -261,7 +297,7 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
           .then((d) => {
             if (d && !d.error && d.user) setData(d);
           })
-          .catch(() => { });
+          .catch(() => {});
       }
     }, 8000);
     return () => clearInterval(timer);
@@ -293,7 +329,11 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
     }
   }
 
-  async function reverseFillAddress(latVal: number, lngVal: number, overwrite: boolean) {
+  async function reverseFillAddress(
+    latVal: number,
+    lngVal: number,
+    overwrite: boolean,
+  ) {
     try {
       const r = await fetch(`/api/geocode?lat=${latVal}&lng=${lngVal}`);
       const d: any = await r.json();
@@ -342,9 +382,7 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
       },
       () => {
         setGpsBusy(false);
-        toast(
-          "Lokasi tidak dapat diakses. Izinkan GPS atau ketik alamatmu.",
-        );
+        toast("Lokasi tidak dapat diakses. Izinkan GPS atau ketik alamatmu.");
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
@@ -469,13 +507,41 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
   }
   const masthead = (
     <header className="homebar">
-      <a className="wordmark" href="#dashboard" aria-label="SampPick, beranda"><img src="/favicon.svg" alt="" />SampPick</a>
+      <a className="wordmark" href="#dashboard" aria-label="SampPick, beranda">
+        <img src="/favicon.svg" alt="" />
+        SampPick
+      </a>
       <nav className="pill-nav" aria-label="Navigasi utama">
-        <button aria-current={page === "dashboard" ? "page" : undefined} onClick={() => go("dashboard")}>Beranda</button>
-        <button aria-current={page === "booking" ? "page" : undefined} onClick={() => go("booking")}>Penjemputan</button>
-        <button aria-current={page === "catalog" ? "page" : undefined} onClick={() => go("catalog")}>Katalog</button>
-        <button aria-current={page === "missions" ? "page" : undefined} onClick={() => go("missions")}>Misi</button>
-        <button aria-current={page === "team" ? "page" : undefined} onClick={() => go("team")}>Profil Tim</button>
+        <button
+          aria-current={page === "dashboard" ? "page" : undefined}
+          onClick={() => go("dashboard")}
+        >
+          Beranda
+        </button>
+        <button
+          aria-current={page === "booking" ? "page" : undefined}
+          onClick={() => go("booking")}
+        >
+          Penjemputan
+        </button>
+        <button
+          aria-current={page === "catalog" ? "page" : undefined}
+          onClick={() => go("catalog")}
+        >
+          Katalog
+        </button>
+        <button
+          aria-current={page === "missions" ? "page" : undefined}
+          onClick={() => go("missions")}
+        >
+          Misi
+        </button>
+        <button
+          aria-current={page === "team" ? "page" : undefined}
+          onClick={() => go("team")}
+        >
+          Profil Tim
+        </button>
       </nav>
       <div className="entry-controls">
         {auth && (
@@ -486,18 +552,46 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             onClick={() => setModal("notifications")}
           >
             <Bell size={18} />
-            {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
+            {unreadCount > 0 && (
+              <span className="notif-badge">{unreadCount}</span>
+            )}
           </button>
         )}
-        {!auth && <button className="register-btn" onClick={() => setModal("signup")}>Daftar</button>}
-        <button className="account-btn" onClick={() => setModal(auth ? "profile" : "login")}><User size={17} />{auth ? "Profil saya" : "Masuk"}</button>
-        <button className="menu-home" aria-expanded={mobile} aria-controls="site-navigation" onClick={() => setMobile(true)} aria-label="Buka navigasi"><Menu size={22} /></button>
+        {!auth && (
+          <button className="register-btn" onClick={() => setModal("signup")}>
+            Daftar
+          </button>
+        )}
+        <button
+          className="account-btn"
+          onClick={() => setModal(auth ? "profile" : "login")}
+        >
+          <User size={17} />
+          {auth ? "Profil saya" : "Masuk"}
+        </button>
+        <button
+          className="menu-home"
+          aria-expanded={mobile}
+          aria-controls="site-navigation"
+          onClick={() => setMobile(true)}
+          aria-label="Buka navigasi"
+        >
+          <Menu size={22} />
+        </button>
       </div>
     </header>
   );
   return (
-    <div className={"app-shell " + (page === "dashboard" ? "home-shell" : "inner-shell")}>
-      <aside id="site-navigation" aria-label="Menu SampPick" className={"sidebar " + (mobile ? "open" : "")}>
+    <div
+      className={
+        "app-shell " + (page === "dashboard" ? "home-shell" : "inner-shell")
+      }
+    >
+      <aside
+        id="site-navigation"
+        aria-label="Menu SampPick"
+        className={"sidebar " + (mobile ? "open" : "")}
+      >
         <a className="brand" href="#dashboard" onClick={() => go("dashboard")}>
           <span className="brand-icon">
             <img src="/favicon.svg" width="43" height="43" alt="" />
@@ -527,17 +621,23 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
           {data.user.role === "operator" && (
             <button
               className={"nav-link " + (page === "operations" ? "active" : "")}
-              title="Admin Operasional" aria-label="Admin Operasional" onClick={() => go("operations")}
+              title="Admin Operasional"
+              aria-label="Admin Operasional"
+              onClick={() => go("operations")}
             >
-              <Truck size={19} /><span>Admin Operasional</span>
+              <Truck size={19} />
+              <span>Admin Operasional</span>
             </button>
           )}
           {data.user.role === "courier" && (
             <button
               className={"nav-link " + (page === "courier" ? "active" : "")}
-              title="Tugas Hari Ini" aria-label="Tugas Hari Ini" onClick={() => go("courier")}
+              title="Tugas Hari Ini"
+              aria-label="Tugas Hari Ini"
+              onClick={() => go("courier")}
             >
-              <Truck size={19} /><span>Tugas Hari Ini</span>
+              <Truck size={19} />
+              <span>Tugas Hari Ini</span>
             </button>
           )}
         </nav>
@@ -556,7 +656,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
           </div>
           <button
             className="account"
-            onClick={() => { setMobile(false); setModal(auth ? "profile" : "login"); }}
+            onClick={() => {
+              setMobile(false);
+              setModal(auth ? "profile" : "login");
+            }}
           >
             <span className="avatar">
               {auth ? (
@@ -594,7 +697,11 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
               <button onClick={refresh}>Coba lagi</button>
             </div>
           )}
-          {loading && <div className="loading-pill" aria-live="polite">Menyinkronkan data…</div>}
+          {loading && (
+            <div className="loading-pill" aria-live="polite">
+              Menyinkronkan data…
+            </div>
+          )}
           <div key={page} className="page-stage">
             {page === "dashboard" && (
               <>
@@ -603,33 +710,83 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                   <div className="editorial-photo" aria-hidden="true" />
                   {masthead}
                   <div className="intro-copy">
-                    <div className="field-label"><span className="short-rule" /> PENJEMPUTAN SAMPAH · KOTA PADANG</div>
-                    <h1>Pilah dari<br /><em>rumah.</em></h1>
-                    <p>Jadwalkan penjemputan sampah terpilahmu dan lihat nilai daur ulangnya di SampWallet.</p>
+                    <div className="field-label">
+                      <span className="short-rule" /> PENJEMPUTAN SAMPAH · KOTA
+                      PADANG
+                    </div>
+                    <h1>
+                      Pilah dari
+                      <br />
+                      <em>rumah.</em>
+                    </h1>
+                    <p>
+                      Jadwalkan penjemputan sampah terpilahmu dan lihat nilai
+                      daur ulangnya di SampWallet.
+                    </p>
                     <div className="intro-actions">
-                      <button className="main-cta" onClick={() => go("booking")}>Pesan penjemputan</button>
-                      <button className="quiet-cta" onClick={() => go("tracking")}>Lacak pesanan</button>
+                      <button
+                        className="main-cta"
+                        onClick={() => go("booking")}
+                      >
+                        Pesan penjemputan
+                      </button>
+                      <button
+                        className="quiet-cta"
+                        onClick={() => go("tracking")}
+                      >
+                        Lacak pesanan
+                      </button>
                     </div>
                   </div>
                   <div className="editorial-dock">
                     <section className="material-card">
-                      <div className="material-cover" role="img" aria-label="Kardus dan botol yang sudah dipilah" />
-                      <div className="deck-body"><div className="field-label">PANDUAN PILAH</div><MaterialDeck /></div>
+                      <div
+                        className="material-cover"
+                        role="img"
+                        aria-label="Kardus dan botol yang sudah dipilah"
+                      />
+                      <div className="deck-body">
+                        <div className="field-label">PANDUAN PILAH</div>
+                        <MaterialDeck />
+                      </div>
                     </section>
                     <section className="impact-card">
                       <div className="field-label">DAMPAK SAYA</div>
                       <div className="impact-values">
-                        <div><b>{totalWeight.toLocaleString("id-ID")} <small>kg</small></b><span>Sampah terkelola</span></div>
-                        <button onClick={() => go("wallet")}><b>{money(data.balance)}</b><span>SampWallet</span></button>
-                        <button onClick={() => go("wallet")}><b>{data.points.toLocaleString("id-ID")}</b><span>SampPoints</span></button>
+                        <div>
+                          <b>
+                            {totalWeight.toLocaleString("id-ID")}{" "}
+                            <small>kg</small>
+                          </b>
+                          <span>Sampah terkelola</span>
+                        </div>
+                        <button onClick={() => go("wallet")}>
+                          <b>{money(data.balance)}</b>
+                          <span>SampWallet</span>
+                        </button>
+                        <button onClick={() => go("wallet")}>
+                          <b>{data.points.toLocaleString("id-ID")}</b>
+                          <span>SampPoints</span>
+                        </button>
                       </div>
-                      <small className="pickup-count">{completed.length} penjemputan terverifikasi</small>
+                      <small className="pickup-count">
+                        {completed.length} penjemputan terverifikasi
+                      </small>
                     </section>
-                    <button className="journey-card" onClick={() => go("missions")}>
+                    <button
+                      className="journey-card"
+                      onClick={() => go("missions")}
+                    >
                       <span className="field-label">MISI LINGKUNGAN</span>
                       <strong>Level {level}</strong>
-                      <progress max={500} value={levelProgress} aria-label="Progres level" />
-                      <span>{500 - levelProgress} poin ke level berikutnya</span>
+                      <progress
+                        max={500}
+                        value={levelProgress}
+                        aria-label="Progres level"
+                      />
+                      <span>
+                        {500 - levelProgress} poin ke level berikutnya
+                      </span>
                     </button>
                   </div>
                 </section>
@@ -662,7 +819,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                           <Truck size={30} />
                         </span>
                         <h3>Siap untuk penjemputan pertamamu?</h3>
-                        <p>Pilah sampah dari rumah, kami bantu catat sisanya.</p>
+                        <p>
+                          Pilah sampah dari rumah, kami bantu catat sisanya.
+                        </p>
                         {button("Atur penjemputan", "booking")}
                       </div>
                     )}
@@ -726,7 +885,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "booking" && (
               <>
-                <Heading metric={step + " / 3"} metricLabel="Tahap pemesanan"
+                <Heading
+                  metric={step + " / 3"}
+                  metricLabel="Tahap pemesanan"
                   eyebrow="LAYANAN JEMPUT · KOTA PADANG"
                   title="Pesan penjemputan"
                   desc="Pilih material, tentukan titik jemput, lalu periksa permintaanmu."
@@ -736,11 +897,17 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                     (s, i) => (
                       <div
                         className={
-                          step === i + 1 ? "current" : step > i + 1 ? "done" : ""
+                          step === i + 1
+                            ? "current"
+                            : step > i + 1
+                              ? "done"
+                              : ""
                         }
                         key={s}
                       >
-                        <span>{step > i + 1 ? <Check size={15} /> : i + 1}</span>
+                        <span>
+                          {step > i + 1 ? <Check size={15} /> : i + 1}
+                        </span>
                         {s}
                       </div>
                     ),
@@ -776,7 +943,13 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                                       })
                                     }
                                   />
-                                  <img className="choice-photo" src={"/materials/" + m.id + ".webp"} width="48" height="48" alt="" />
+                                  <img
+                                    className="choice-photo"
+                                    src={"/materials/" + m.id + ".webp"}
+                                    width="48"
+                                    height="48"
+                                    alt=""
+                                  />
                                   <span>
                                     <b>{m.name}</b>
                                     <small>{money(m.price)} / kg</small>
@@ -805,8 +978,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                             ))}
                           </div>
                           <div className="info-note">
-                            Belum menerima limbah medis, baterai, atau sampah B3.
-                            Hubungi pengelola limbah berizin untuk penanganannya.
+                            Belum menerima limbah medis, baterai, atau sampah
+                            B3. Hubungi pengelola limbah berizin untuk
+                            penanganannya.
                           </div>
                         </>
                       ) : step === 2 ? (
@@ -834,7 +1008,11 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                             </div>
                           </label>
                           {geoResults.length > 0 && (
-                            <div className="geo-suggestions" role="listbox" aria-label="Pilih alamat di peta">
+                            <div
+                              className="geo-suggestions"
+                              role="listbox"
+                              aria-label="Pilih alamat di peta"
+                            >
                               {geoResults.map((item, idx) => (
                                 <button
                                   key={idx}
@@ -847,7 +1025,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                                     setAccuracy(null);
                                     setPinConfirmed(true);
                                     setGeoResults([]);
-                                    toast("Pin peta disesuaikan ke alamat terpilih.");
+                                    toast(
+                                      "Pin peta disesuaikan ke alamat terpilih.",
+                                    );
                                   }}
                                 >
                                   <MapPin size={14} />
@@ -857,7 +1037,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                             </div>
                           )}
                           <div className="row map-heading">
-                            <b>Pratinjau Google Maps (otomatis mengikuti alamat / GPS)</b>
+                            <b>
+                              Pratinjau Google Maps (otomatis mengikuti alamat /
+                              GPS)
+                            </b>
                             <button
                               type="button"
                               className="text-button"
@@ -881,13 +1064,17 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                             }}
                           />
                           <p className="small-text">
-                            Ketik alamat lalu klik <b>Cari di Peta</b> atau gunakan <b>GPS</b> — peta akan otomatis mengikuti lokasimu seperti layanan antar-jemput.
+                            Ketik alamat lalu klik <b>Cari di Peta</b> atau
+                            gunakan <b>GPS</b> — peta akan otomatis mengikuti
+                            lokasimu seperti layanan antar-jemput.
                           </p>
                           <label className="check-field">
                             <input
                               type="checkbox"
                               checked={pinConfirmed}
-                              onChange={(e) => setPinConfirmed(e.target.checked)}
+                              onChange={(e) =>
+                                setPinConfirmed(e.target.checked)
+                              }
                             />
                             Alamat & titik penjemputan sudah sesuai.
                           </label>
@@ -945,7 +1132,8 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                             <span className="tag green">{service}</span>
                             <h3>{address}</h3>
                             <p>
-                              {date(pickupDate + "T12:00:00+07:00")} · {slot} WIB
+                              {date(pickupDate + "T12:00:00+07:00")} · {slot}{" "}
+                              WIB
                             </p>
                             <p>{notes || "Tanpa catatan tambahan"}</p>
                             <small>
@@ -958,16 +1146,19 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                           {items.map((i) => (
                             <div className="summary-row" key={i.materialId}>
                               <span>
-                                {materials.find((m) => m.id === i.materialId)?.name}
+                                {
+                                  materials.find((m) => m.id === i.materialId)
+                                    ?.name
+                                }
                               </span>
                               <b>{i.weight} kg</b>
                             </div>
                           ))}
                           <div className="info-note">
-                            Permintaan menunggu konfirmasi operator. Saldo dan poin
-                            belum dikreditkan hingga penimbangan diverifikasi.
-                            Estimasi tidak menjamin harga akhir atau ketersediaan
-                            armada.
+                            Permintaan menunggu konfirmasi operator. Saldo dan
+                            poin belum dikreditkan hingga penimbangan
+                            diverifikasi. Estimasi tidak menjamin harga akhir
+                            atau ketersediaan armada.
                           </div>
                         </>
                       )}
@@ -1023,9 +1214,15 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                             className="button primary"
                             disabled={busy}
                             onClick={async () => {
-                              if (auth && (!data.user.name || !data.user.phone)) {
-                                toast("Lengkapi kontak untuk petugas sebelum mengirim permintaan.");
-                                setModal("profile"); return;
+                              if (
+                                auth &&
+                                (!data.user.name || !data.user.phone)
+                              ) {
+                                toast(
+                                  "Lengkapi kontak untuk petugas sebelum mengirim permintaan.",
+                                );
+                                setModal("profile");
+                                return;
                               }
                               if (
                                 await action(
@@ -1097,7 +1294,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "tracking" && (
               <>
-                <Heading metric={active.length} metricLabel="Pesanan aktif"
+                <Heading
+                  metric={active.length}
+                  metricLabel="Pesanan aktif"
                   eyebrow="PERJALANAN SAMPAHMU"
                   title="Lacak pesanan"
                   desc="Status bersumber dari pembaruan operator. Peta menunjukkan titik penjemputan."
@@ -1141,46 +1340,76 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         <p className="muted">
                           {tracked.officialDate ? (
                             <>
-                              Jadwal resmi: <b>{date(tracked.officialDate + "T12:00:00+07:00")} · {tracked.officialSlot} WIB</b>
+                              Jadwal resmi:{" "}
+                              <b>
+                                {date(tracked.officialDate + "T12:00:00+07:00")}{" "}
+                                · {tracked.officialSlot} WIB
+                              </b>
                             </>
                           ) : (
                             <>
-                              Slot permintaan: {date(tracked.date + "T12:00:00+07:00")} · {tracked.slot} WIB (Menunggu konfirmasi)
+                              Slot permintaan:{" "}
+                              {date(tracked.date + "T12:00:00+07:00")} ·{" "}
+                              {tracked.slot} WIB (Menunggu konfirmasi)
                             </>
                           )}
                         </p>
                         {tracked.courier && (
                           <div className="small-text" style={{ marginTop: 4 }}>
-                            Petugas jemput: <b>{tracked.courier.name}</b> ({tracked.courier.vehicle}) ·{" "}
-                            <a href={`tel:${tracked.courier.phone}`}>{tracked.courier.phone}</a>
-                            {tracked.courier.isSharingLocation && tracked.courier.lastLat && (
-                              <div className="info-note" style={{ marginTop: 8 }}>
-                                <b>Lokasi Kurir Aktif:</b>{" "}
-                                {tracked.courier.lastLat.toFixed(5)}, {tracked.courier.lastLng.toFixed(5)}{" "}
-                                (diperbarui {tracked.courier.lastLocationAt ? date(tracked.courier.lastLocationAt) : "baru saja"}){" "}
-                                <a
-                                  href={`https://www.google.com/maps?q=${tracked.courier.lastLat},${tracked.courier.lastLng}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="map-external-link"
+                            Petugas jemput: <b>{tracked.courier.name}</b> (
+                            {tracked.courier.vehicle}) ·{" "}
+                            <a href={`tel:${tracked.courier.phone}`}>
+                              {tracked.courier.phone}
+                            </a>
+                            {tracked.courier.isSharingLocation &&
+                              tracked.courier.lastLat && (
+                                <div
+                                  className="info-note"
+                                  style={{ marginTop: 8 }}
                                 >
-                                  Lihat Posisi Kurir
-                                </a>
-                              </div>
-                            )}
+                                  <b>Lokasi Kurir Aktif:</b>{" "}
+                                  {tracked.courier.lastLat.toFixed(5)},{" "}
+                                  {tracked.courier.lastLng.toFixed(5)}{" "}
+                                  (diperbarui{" "}
+                                  {tracked.courier.lastLocationAt
+                                    ? date(tracked.courier.lastLocationAt)
+                                    : "baru saja"}
+                                  ){" "}
+                                  <a
+                                    href={`https://www.google.com/maps?q=${tracked.courier.lastLat},${tracked.courier.lastLng}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="map-external-link"
+                                  >
+                                    Lihat Posisi Kurir
+                                  </a>
+                                </div>
+                              )}
                           </div>
                         )}
-                        {tracked.status === "Gagal jemput" && tracked.failureReason && (
-                          <div className="info-note" style={{ marginTop: 10, borderColor: "#c96a56" }}>
-                            <b>Gagal jemput:</b> {tracked.failureReason}
-                          </div>
-                        )}
+                        {tracked.status === "Gagal jemput" &&
+                          tracked.failureReason && (
+                            <div
+                              className="info-note"
+                              style={{ marginTop: 10, borderColor: "#c96a56" }}
+                            >
+                              <b>Gagal jemput:</b> {tracked.failureReason}
+                            </div>
+                          )}
                         {(tracked.proposals || [])
                           .filter((p: any) => p.status === "Menunggu")
                           .map((prop: any) => (
-                            <div key={prop.id} className="info-note" style={{ marginTop: 10 }}>
-                              <b>Usulan Jadwal dari Admin:</b> {prop.proposedDate} ({prop.proposedSlot})
-                              <p className="small-text" style={{ margin: "4px 0 8px" }}>
+                            <div
+                              key={prop.id}
+                              className="info-note"
+                              style={{ marginTop: 10 }}
+                            >
+                              <b>Usulan Jadwal dari Admin:</b>{" "}
+                              {prop.proposedDate} ({prop.proposedSlot})
+                              <p
+                                className="small-text"
+                                style={{ margin: "4px 0 8px" }}
+                              >
                                 Alasan: {prop.reason}
                               </p>
                               <div className="row" style={{ gap: 8 }}>
@@ -1190,7 +1419,11 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                                   disabled={busy}
                                   onClick={() =>
                                     action(
-                                      { action: "respondProposal", proposalId: prop.id, decision: "Diterima" },
+                                      {
+                                        action: "respondProposal",
+                                        proposalId: prop.id,
+                                        decision: "Diterima",
+                                      },
                                       "Usulan jadwal diterima dan dikonfirmasi.",
                                     )
                                   }
@@ -1203,7 +1436,11 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                                   disabled={busy}
                                   onClick={() =>
                                     action(
-                                      { action: "respondProposal", proposalId: prop.id, decision: "Ditolak" },
+                                      {
+                                        action: "respondProposal",
+                                        proposalId: prop.id,
+                                        decision: "Ditolak",
+                                      },
                                       "Usulan jadwal ditolak.",
                                     )
                                   }
@@ -1215,7 +1452,8 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                           ))}
                         {tracked.needsPinCorrection && (
                           <div className="info-note" style={{ marginTop: 10 }}>
-                            <b>Admin meminta koreksi titik/alamat:</b> {tracked.pinCorrectionNote}
+                            <b>Admin meminta koreksi titik/alamat:</b>{" "}
+                            {tracked.pinCorrectionNote}
                             <button
                               type="button"
                               className="button outline"
@@ -1241,9 +1479,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         )}
                         {tracked.status === "Selesai" && (
                           <div className="info-note" style={{ marginTop: 10 }}>
-                            <b>Bukti Timbang Resmi:</b>{" "}
-                            {tracked.actualWeight} kg · Hasil bersih{" "}
-                            <b>{money(tracked.actualCash)}</b> (+{tracked.actualPoints} SampPoints, biaya layanan {money(tracked.fee)})
+                            <b>Bukti Timbang Resmi:</b> {tracked.actualWeight}{" "}
+                            kg · Hasil bersih <b>{money(tracked.actualCash)}</b>{" "}
+                            (+{tracked.actualPoints} SampPoints, biaya layanan{" "}
+                            {money(tracked.fee)})
                           </div>
                         )}
                         <a
@@ -1255,9 +1494,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                           Buka titik di Google Maps <ExternalLink size={15} />
                         </a>
                         <div className="info-note">
-                          Lokasi petugas dan perkiraan waktu tiba belum tersedia.
-                          Titik peta di atas adalah lokasi penjemputan yang kamu
-                          pilih.
+                          Lokasi petugas dan perkiraan waktu tiba belum
+                          tersedia. Titik peta di atas adalah lokasi penjemputan
+                          yang kamu pilih.
                         </div>
                         <div className="row">
                           {tracked.status === "Diajukan" && (
@@ -1319,9 +1558,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                                 <p>
                                   {ev
                                     ? new Date(ev.createdAt).toLocaleString(
-                                      "id-ID",
-                                      { timeZone: "Asia/Jakarta" },
-                                    ) + " WIB"
+                                        "id-ID",
+                                        { timeZone: "Asia/Jakarta" },
+                                      ) + " WIB"
                                     : "Menunggu pembaruan"}
                                 </p>
                               </div>
@@ -1332,7 +1571,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         {tracked.items.map((i: any) => (
                           <div key={i.id} className="summary-row">
                             <span>
-                              {materials.find((m) => m.id === i.materialId)?.name}
+                              {
+                                materials.find((m) => m.id === i.materialId)
+                                  ?.name
+                              }
                             </span>
                             <b>{i.estimatedWeight} kg*</b>
                           </div>
@@ -1358,22 +1600,37 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "schedule" && (
               <>
-                <Heading metric={active.length} metricLabel="Jadwal aktif"
+                <Heading
+                  metric={active.length}
+                  metricLabel="Jadwal aktif"
                   eyebrow="KALENDER PENJEMPUTAN"
                   title="Jadwal penjemputan"
                   desc="Rencanakan waktu memilah. Jadwal pasti mengikuti konfirmasi operator."
                 />
-                <ScheduleStrip orders={active} selected={selectedDay} select={setSelectedDay} />
-                {active.some((o: any) => !selectedDay || o.date === selectedDay) ? (
+                <ScheduleStrip
+                  orders={active}
+                  selected={selectedDay}
+                  select={setSelectedDay}
+                />
+                {active.some(
+                  (o: any) => !selectedDay || o.date === selectedDay,
+                ) ? (
                   <div className="cards-grid">
-                    {active.filter((o: any) => !selectedDay || o.date === selectedDay)
+                    {active
+                      .filter(
+                        (o: any) => !selectedDay || o.date === selectedDay,
+                      )
                       .sort((a: any, b: any) => a.date.localeCompare(b.date))
                       .map(orderCard)}
                   </div>
                 ) : (
                   <Empty
                     icon={CalendarDays}
-                    title={selectedDay ? "Tanggal ini masih kosong" : "Belum ada jadwal aktif"}
+                    title={
+                      selectedDay
+                        ? "Tanggal ini masih kosong"
+                        : "Belum ada jadwal aktif"
+                    }
                     desc="Atur penjemputan pada hari yang nyaman untukmu."
                     action={() => go("booking")}
                     label="Buat jadwal"
@@ -1387,7 +1644,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "catalog" && (
               <>
-                <Heading metric={materials.length} metricLabel="Material diterima"
+                <Heading
+                  metric={materials.length}
+                  metricLabel="Material diterima"
                   eyebrow="MATERIAL DAUR ULANG"
                   title="Katalog sampah"
                   desc="Harga acuan per kilogram. Nilai akhir ditentukan dari kondisi dan berat terverifikasi."
@@ -1432,7 +1691,13 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                     .map((m, i) => (
                       <article className="panel catalog-card" key={m.id}>
                         <div className={"material-art art-" + m.id}>
-                          <img src={"/materials/" + m.id + ".webp"} alt={m.name} loading="lazy" width="508" height="508" />
+                          <img
+                            src={"/materials/" + m.id + ".webp"}
+                            alt={m.name}
+                            loading="lazy"
+                            width="508"
+                            height="508"
+                          />
                         </div>
                         <span className="eyebrow">{m.category}</span>
                         <h2>{m.name}</h2>
@@ -1441,7 +1706,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         </div>
                         <p>{m.prep}</p>
                         <div className="row">
-                          <span className="reward-text">+{m.points} poin/kg</span>
+                          <span className="reward-text">
+                            +{m.points} poin/kg
+                          </span>
                           <button
                             className="text-button"
                             onClick={() => {
@@ -1461,24 +1728,41 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                     (category === "Semua" || m.category === category) &&
                     m.name.toLowerCase().includes(query.toLowerCase()),
                 ) && (
-                    <Empty
-                      icon={Search}
-                      title="Jenis sampah tidak ditemukan"
-                      desc="Coba kata kunci lain atau ubah kategori."
-                    />
-                  )}
+                  <Empty
+                    icon={Search}
+                    title="Jenis sampah tidak ditemukan"
+                    desc="Coba kata kunci lain atau ubah kategori."
+                  />
+                )}
               </>
             )}
             {page === "missions" && (
               <>
-                <Heading metric={data.claims.length + " / " + missions.length} metricLabel="Hadiah diklaim"
+                <Heading
+                  metric={data.claims.length + " / " + missions.length}
+                  metricLabel="Hadiah diklaim"
                   eyebrow="PROGRES & HADIAH"
                   title="Misi lingkungan"
                   desc="Side quest untuk perjalanan hijaumu. Progres tersimpan dan hadiah hanya bisa diklaim sekali."
                 />
                 <div className="mission-top">
                   <div>
-                    <div className="progress-seal" style={{ "--completed": (data.claims.length / missions.length * 100) + "%" } as React.CSSProperties}><span>{Math.round(data.claims.length / missions.length * 100)}%</span></div>
+                    <div
+                      className="progress-seal"
+                      style={
+                        {
+                          "--completed":
+                            (data.claims.length / missions.length) * 100 + "%",
+                        } as React.CSSProperties
+                      }
+                    >
+                      <span>
+                        {Math.round(
+                          (data.claims.length / missions.length) * 100,
+                        )}
+                        %
+                      </span>
+                    </div>
                     <span>
                       <b>
                         {data.claims.length} dari {missions.length} misi
@@ -1500,14 +1784,28 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                       (c: any) => c.missionId === m.id,
                     );
                     return (
-                      <article data-kind={m.kind}
+                      <article
+                        data-kind={m.kind}
                         className={
                           "panel quest-card " + (claimed ? "claimed" : "")
                         }
                         key={m.id}
                       >
                         <div className="row">
-                          <span className="mission-kind">{({ profile: "Profil", quiz: "Pengetahuan", orders: "Penjemputan", weight: "Penimbangan", cardboard: "Kardus", variety: "Pemilahan" } as Record<string, string>)[m.kind]}</span>
+                          <span className="mission-kind">
+                            {
+                              (
+                                {
+                                  profile: "Profil",
+                                  quiz: "Pengetahuan",
+                                  orders: "Penjemputan",
+                                  weight: "Penimbangan",
+                                  cardboard: "Kardus",
+                                  variety: "Pemilahan",
+                                } as Record<string, string>
+                              )[m.kind]
+                            }
+                          </span>
                           <span className="tag green">+{m.reward} poin</span>
                         </div>
                         <h2>{m.title}</h2>
@@ -1562,13 +1860,16 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "wallet" && (
               <>
-                <Heading metric={data.ledger.length} metricLabel="Transaksi tercatat"
+                <Heading
+                  metric={data.ledger.length}
+                  metricLabel="Transaksi tercatat"
                   eyebrow="DOMPET DAUR ULANG"
                   title="SampWallet"
                   desc="Pantau hasil daur ulang dan poin dari misi lingkunganmu."
                 />
                 <div className="wallet-grid">
-                  <div className="wallet-balance"><img className="wallet-mark" src="/favicon.svg" alt="" />
+                  <div className="wallet-balance">
+                    <img className="wallet-mark" src="/favicon.svg" alt="" />
                     <span>SALDO HASIL DAUR ULANG</span>
                     <h2>{money(data.balance)}</h2>
                     <p>Bersumber dari penjemputan terverifikasi.</p>
@@ -1581,7 +1882,8 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                     <div>
                       <p>SampPoints kamu</p>
                       <h2>
-                        {data.points.toLocaleString("id-ID")} <small>poin</small>
+                        {data.points.toLocaleString("id-ID")}{" "}
+                        <small>poin</small>
                       </h2>
                       <button
                         className="text-button"
@@ -1595,10 +1897,13 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                 <section className="panel ewallet-panel">
                   <div className="section-heading">
                     <div>
-                      <span className="eyebrow">PAYMENT GATEWAY · BETA / UJI COBA</span>
+                      <span className="eyebrow">
+                        PAYMENT GATEWAY · BETA / UJI COBA
+                      </span>
                       <h2>Tukar poin & tarik saldo ke E-Wallet</h2>
                       <p>
-                        Integrasi simulasi E-Wallet (GoPay, OVO, DANA, ShopeePay). 1 SampPoint = Rp 100.
+                        Integrasi simulasi E-Wallet (GoPay, OVO, DANA,
+                        ShopeePay). 1 SampPoint = Rp 100.
                       </p>
                     </div>
                     <span className="tag green">BETA</span>
@@ -1619,7 +1924,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                           ? "Penukaran poin ke E-Wallet (Beta) berhasil!"
                           : "Pencairan saldo ke E-Wallet (Beta) berhasil!",
                       );
-                      if (ok) setEwAmount(ewKind === "redeem_points" ? "100" : "10000");
+                      if (ok)
+                        setEwAmount(
+                          ewKind === "redeem_points" ? "100" : "10000",
+                        );
                     }}
                   >
                     <div className="ewallet-tabs" role="tablist">
@@ -1754,7 +2062,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "history" && (
               <>
-                <Heading metric={data.orders.length} metricLabel="Total pesanan"
+                <Heading
+                  metric={data.orders.length}
+                  metricLabel="Total pesanan"
                   eyebrow="ARSIP PESANAN"
                   title="Riwayat aktivitas"
                   desc="Lihat pesanan dan unduh salinan data milikmu."
@@ -1818,7 +2128,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "operations" && data.user.role === "operator" && (
               <>
-                <Heading metric={data.operatorQueue.length} metricLabel="Pesanan dalam antrean"
+                <Heading
+                  metric={data.operatorQueue.length}
+                  metricLabel="Pesanan dalam antrean"
                   eyebrow="RUANG ADMIN OPERASIONAL"
                   title="Operasional penjemputan"
                   desc="Kelola antrean, penugasan kurir, kapasitas slot, kendala, dan pengesahan timbang."
@@ -1833,7 +2145,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "courier" && data.user.role === "courier" && (
               <>
-                <Heading metric={(data.courierTasks || []).length} metricLabel="Tugas ditugaskan"
+                <Heading
+                  metric={(data.courierTasks || []).length}
+                  metricLabel="Tugas ditugaskan"
                   eyebrow="RUANG KURIR"
                   title="Tugas Hari Ini"
                   desc="Daftar penjemputan, berbagi lokasi GPS lapangan, dan urutan pemberhentian."
@@ -1884,36 +2198,76 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                 <div className="cards-grid">
                   {(data.courierTasks || [])
                     .slice()
-                    .sort((a: any, b: any) => (a.routeOrder ?? 999) - (b.routeOrder ?? 999))
+                    .sort(
+                      (a: any, b: any) =>
+                        (a.routeOrder ?? 999) - (b.routeOrder ?? 999),
+                    )
                     .map((o: any, idx: number, arr: any[]) => (
                       <section className="panel" key={o.id}>
                         <div className="row">
                           <span className="tag green">{o.status}</span>
-                          <span className="tag">Urutan #{o.routeOrder ?? idx + 1}</span>
+                          <span className="tag">
+                            Urutan #{o.routeOrder ?? idx + 1}
+                          </span>
                         </div>
                         <h3 style={{ marginTop: 10 }}>SP-{o.id.slice(0, 8)}</h3>
                         <p className="muted">{o.address}</p>
-                        <p>{o.officialDate || o.date} · {o.officialSlot || o.slot}</p>
-                        <p>{o.customer?.name} · <a href={`tel:${o.customer?.phone}`}>{o.customer?.phone}</a></p>
-                        <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status) && o.status === "Dikonfirmasi" && (
-                            <button
-                              className="button primary"
-                              disabled={busy}
-                              onClick={() => action({ action: "operate", orderId: o.id, status: "Menuju lokasi" }, "Status: Menuju lokasi.")}
-                            >
-                              Berangkat ke Lokasi
-                            </button>
-                          )}
-                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status) && o.status === "Menuju lokasi" && (
-                            <button
-                              className="button primary"
-                              disabled={busy}
-                              onClick={() => action({ action: "operate", orderId: o.id, status: "Sampah diambil" }, "Status: Sampah diambil.")}
-                            >
-                              Sampah Diambil
-                            </button>
-                          )}
+                        <p>
+                          {o.officialDate || o.date} ·{" "}
+                          {o.officialSlot || o.slot}
+                        </p>
+                        <p>
+                          {o.customer?.name} ·{" "}
+                          <a href={`tel:${o.customer?.phone}`}>
+                            {o.customer?.phone}
+                          </a>
+                        </p>
+                        <div
+                          className="row"
+                          style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}
+                        >
+                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
+                            o.status,
+                          ) &&
+                            o.status === "Dikonfirmasi" && (
+                              <button
+                                className="button primary"
+                                disabled={busy}
+                                onClick={() =>
+                                  action(
+                                    {
+                                      action: "operate",
+                                      orderId: o.id,
+                                      status: "Menuju lokasi",
+                                    },
+                                    "Status: Menuju lokasi.",
+                                  )
+                                }
+                              >
+                                Berangkat ke Lokasi
+                              </button>
+                            )}
+                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
+                            o.status,
+                          ) &&
+                            o.status === "Menuju lokasi" && (
+                              <button
+                                className="button primary"
+                                disabled={busy}
+                                onClick={() =>
+                                  action(
+                                    {
+                                      action: "operate",
+                                      orderId: o.id,
+                                      status: "Sampah diambil",
+                                    },
+                                    "Status: Sampah diambil.",
+                                  )
+                                }
+                              >
+                                Sampah Diambil
+                              </button>
+                            )}
                           {idx > 0 && (
                             <button
                               type="button"
@@ -1924,7 +2278,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                                 const [moved] = reordered.splice(idx, 1);
                                 reordered.splice(idx - 1, 0, moved);
                                 action(
-                                  { action: "reorderStops", orderIds: reordered.map((x) => x.id) },
+                                  {
+                                    action: "reorderStops",
+                                    orderIds: reordered.map((x) => x.id),
+                                  },
                                   "Urutan pemberhentian diperbarui.",
                                 );
                               }}
@@ -1940,7 +2297,11 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
             )}
             {page === "education" && (
               <>
-                <Heading metric={data.user.quizPassed ? "Lulus" : "3"} metricLabel={data.user.quizPassed ? "Kuis pemilahan" : "Pertanyaan kuis"}
+                <Heading
+                  metric={data.user.quizPassed ? "Lulus" : "3"}
+                  metricLabel={
+                    data.user.quizPassed ? "Kuis pemilahan" : "Pertanyaan kuis"
+                  }
                   eyebrow="KENALI, PILAH, LAKUKAN"
                   title="Panduan & bantuan"
                   desc="Bekal sederhana untuk memilah sampah dengan lebih baik."
@@ -1963,7 +2324,16 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                       ],
                     ].map(([t, d], i) => (
                       <div className="guide-step" key={t}>
-                        <img src={"/materials/" + ["glass", "cardboard", "pet"][i] + ".webp"} alt="" width="60" height="60" />
+                        <img
+                          src={
+                            "/materials/" +
+                            ["glass", "cardboard", "pet"][i] +
+                            ".webp"
+                          }
+                          alt=""
+                          width="60"
+                          height="60"
+                        />
                         <div>
                           <h3>{t}</h3>
                           <p>{d}</p>
@@ -1988,7 +2358,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         a: [
                           ["a", "Dicampur botol plastik"],
                           ["b", "Dibuang ke saluran air"],
-                          ["c", "Dipisahkan dan diserahkan ke pengelola berizin"],
+                          [
+                            "c",
+                            "Dipisahkan dan diserahkan ke pengelola berizin",
+                          ],
                         ],
                       },
                       {
@@ -2025,7 +2398,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                     <button
                       className="button primary"
                       disabled={
-                        busy || answers.some((a) => !a) || !!data.user.quizPassed
+                        busy ||
+                        answers.some((a) => !a) ||
+                        !!data.user.quizPassed
                       }
                       onClick={() =>
                         action(
@@ -2076,7 +2451,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         onSubmit={async (e) => {
                           e.preventDefault();
                           const f = e.currentTarget;
-                          const message = String(new FormData(f).get("message"));
+                          const message = String(
+                            new FormData(f).get("message"),
+                          );
                           if (
                             await action(
                               { action: "ticket", message },
@@ -2112,12 +2489,15 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                 </div>
               </>
             )}
-            {["booking", "tracking", "schedule"].includes(page) && (<div className="pilot">
-              <span className="tag">AREA RINTISAN</span>
-              <span>
-                Jadwal penjemputan di Kota Padang menunggu konfirmasi operator.
-              </span>
-            </div>)}
+            {["booking", "tracking", "schedule"].includes(page) && (
+              <div className="pilot">
+                <span className="tag">AREA RINTISAN</span>
+                <span>
+                  Jadwal penjemputan di Kota Padang menunggu konfirmasi
+                  operator.
+                </span>
+              </div>
+            )}
           </div>
           <footer>
             <span>
@@ -2148,7 +2528,12 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
           }}
         >
           <section
-            className={"modal " + (["login", "signup"].includes(modal) && !confirmAction ? "auth-modal" : "")}
+            className={
+              "modal " +
+              (["login", "signup"].includes(modal) && !confirmAction
+                ? "auth-modal"
+                : "")
+            }
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-title"
@@ -2196,7 +2581,7 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                   </button>
                 </div>
               </>
-            ) : (modal === "login" || modal === "signup") ? (
+            ) : modal === "login" || modal === "signup" ? (
               <AccountEntry
                 mode={modal}
                 switchMode={setModal}
@@ -2211,7 +2596,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                 <div className="section-heading" style={{ marginBottom: 12 }}>
                   <div>
                     <h2 id="modal-title">Notifikasi Real-Time</h2>
-                    <p className="muted">Pesan dari driver/petugas dan pembaruan sistem.</p>
+                    <p className="muted">
+                      Pesan dari driver/petugas dan pembaruan sistem.
+                    </p>
                   </div>
                   {unreadCount > 0 && (
                     <button
@@ -2219,7 +2606,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                       className="text-button"
                       disabled={busy}
                       onClick={() =>
-                        action({ action: "readNotifications" }, "Semua notifikasi ditandai dibaca.")
+                        action(
+                          { action: "readNotifications" },
+                          "Semua notifikasi ditandai dibaca.",
+                        )
                       }
                     >
                       Tandai dibaca
@@ -2234,7 +2624,9 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                         className={"notif-item " + (!n.isRead ? "unread" : "")}
                       >
                         <div className="notif-item-head">
-                          <span className="tag">{n.sender === "driver" ? "Driver" : "Sistem"}</span>
+                          <span className="tag">
+                            {n.sender === "driver" ? "Driver" : "Sistem"}
+                          </span>
                           <small>{date(n.createdAt)}</small>
                         </div>
                         <b>{n.title}</b>
@@ -2246,7 +2638,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                   <div className="empty compact">
                     <Bell size={28} />
                     <h3>Belum ada notifikasi</h3>
-                    <p>Info status penjemputan dan pesan driver akan muncul di sini secara real-time.</p>
+                    <p>
+                      Info status penjemputan dan pesan driver akan muncul di
+                      sini secara real-time.
+                    </p>
                   </div>
                 )}
               </>
@@ -2411,11 +2806,15 @@ function Heading({ eyebrow, title, desc, metric, metricLabel }: any) {
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <h1>
-          {words.length > 0 && words.join(" ") + " "}<em>{last}.</em>
+          {words.length > 0 && words.join(" ") + " "}
+          <em>{last}.</em>
         </h1>
         <p>{desc}</p>
       </div>
-      <div className="heading-metric"><strong>{metric}</strong><span>{metricLabel}</span></div>
+      <div className="heading-metric">
+        <strong>{metric}</strong>
+        <span>{metricLabel}</span>
+      </div>
     </div>
   );
 }

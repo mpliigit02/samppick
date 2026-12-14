@@ -60,10 +60,7 @@ async function snapshot(c: Context) {
     .where(and(eq(orders.userId, auth.id), isNull(orders.deletedAt)))
     .orderBy(desc(orders.createdAt));
 
-  const cs = await db
-    .select()
-    .from(claims)
-    .where(eq(claims.userId, auth.id));
+  const cs = await db.select().from(claims).where(eq(claims.userId, auth.id));
 
   const ls = await db
     .select()
@@ -91,14 +88,21 @@ async function snapshot(c: Context) {
     .orderBy(desc(ewalletTransactions.createdAt))
     .limit(30);
 
-  const allCouriers = await db.select().from(couriers).orderBy(asc(couriers.name));
+  const allCouriers = await db
+    .select()
+    .from(couriers)
+    .orderBy(asc(couriers.name));
   const courierMap = new Map(allCouriers.map((item) => [item.id, item]));
 
   const hydrated = await Promise.all(
     os.map(async (o) => {
       const { internalNotes: _hidden, ...safeOrder } = o;
       const assigned = o.courierId ? courierMap.get(o.courierId) || null : null;
-      const isActiveForTracking = !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status);
+      const isActiveForTracking = ![
+        "Selesai",
+        "Dibatalkan",
+        "Gagal jemput",
+      ].includes(o.status);
       return {
         ...safeOrder,
         courier: assigned
@@ -139,70 +143,72 @@ async function snapshot(c: Context) {
   const operatorQueue =
     user.role === "operator"
       ? await Promise.all(
-        (
-          await db
-            .select()
-            .from(orders)
-            .where(isNull(orders.deletedAt))
-            .orderBy(desc(orders.createdAt))
-            .limit(100)
-        ).map(async (o) => {
-          const assigned = o.courierId ? courierMap.get(o.courierId) || null : null;
-          return {
-            ...o,
-            customer: (
-              await db
-                .select({ name: users.name, phone: users.phone })
-                .from(users)
-                .where(eq(users.id, o.userId))
-                .limit(1)
-            )[0],
-            courier: assigned,
-            items: await db
+          (
+            await db
               .select()
-              .from(orderItems)
-              .where(eq(orderItems.orderId, o.id)),
-            events: await db
-              .select()
-              .from(events)
-              .where(eq(events.orderId, o.id))
-              .orderBy(events.createdAt),
-            assignments: await db
-              .select()
-              .from(orderAssignments)
-              .where(eq(orderAssignments.orderId, o.id))
-              .orderBy(desc(orderAssignments.createdAt)),
-            proposals: await db
-              .select()
-              .from(scheduleProposals)
-              .where(eq(scheduleProposals.orderId, o.id))
-              .orderBy(desc(scheduleProposals.createdAt)),
-          };
-        }),
-      )
+              .from(orders)
+              .where(isNull(orders.deletedAt))
+              .orderBy(desc(orders.createdAt))
+              .limit(100)
+          ).map(async (o) => {
+            const assigned = o.courierId
+              ? courierMap.get(o.courierId) || null
+              : null;
+            return {
+              ...o,
+              customer: (
+                await db
+                  .select({ name: users.name, phone: users.phone })
+                  .from(users)
+                  .where(eq(users.id, o.userId))
+                  .limit(1)
+              )[0],
+              courier: assigned,
+              items: await db
+                .select()
+                .from(orderItems)
+                .where(eq(orderItems.orderId, o.id)),
+              events: await db
+                .select()
+                .from(events)
+                .where(eq(events.orderId, o.id))
+                .orderBy(events.createdAt),
+              assignments: await db
+                .select()
+                .from(orderAssignments)
+                .where(eq(orderAssignments.orderId, o.id))
+                .orderBy(desc(orderAssignments.createdAt)),
+              proposals: await db
+                .select()
+                .from(scheduleProposals)
+                .where(eq(scheduleProposals.orderId, o.id))
+                .orderBy(desc(scheduleProposals.createdAt)),
+            };
+          }),
+        )
       : [];
 
   const operatorTickets =
     user.role === "operator"
       ? await Promise.all(
-        (
-          await db
-            .select()
-            .from(tickets)
-            .where(isNull(tickets.deletedAt))
-            .orderBy(desc(tickets.createdAt))
-            .limit(100)
-        ).map(async (t) => ({
-          ...t,
-          customer: (
+          (
             await db
-              .select({ name: users.name, phone: users.phone })
-              .from(users)
-              .where(eq(users.id, t.userId))
-              .limit(1)
-          )[0],
-        })),
-      )
+              .select()
+              .from(tickets)
+              .where(isNull(tickets.deletedAt))
+              .orderBy(desc(tickets.createdAt))
+              .limit(100)
+          ).map(async (t) => ({
+            ...t,
+            customer: (
+              await db
+                .select({ name: users.name, phone: users.phone })
+                .from(users)
+                .where(eq(users.id, t.userId))
+                .limit(1)
+            )[0],
+          })),
+        )
       : [];
 
   const adminMaterials =
@@ -218,31 +224,36 @@ async function snapshot(c: Context) {
   const courierTasks =
     user.role === "courier" && myCourier
       ? await Promise.all(
-        (
-          await db
-            .select()
-            .from(orders)
-            .where(and(eq(orders.courierId, myCourier.id), isNull(orders.deletedAt)))
-            .orderBy(desc(orders.createdAt))
-            .limit(50)
-        ).map(async (o) => {
-          const { internalNotes: _hidden, ...safeOrder } = o;
-          return {
-            ...safeOrder,
-            customer: (
-              await db
-                .select({ name: users.name, phone: users.phone })
-                .from(users)
-                .where(eq(users.id, o.userId))
-                .limit(1)
-            )[0],
-            items: await db
+          (
+            await db
               .select()
-              .from(orderItems)
-              .where(eq(orderItems.orderId, o.id)),
-          };
-        }),
-      )
+              .from(orders)
+              .where(
+                and(
+                  eq(orders.courierId, myCourier.id),
+                  isNull(orders.deletedAt),
+                ),
+              )
+              .orderBy(desc(orders.createdAt))
+              .limit(50)
+          ).map(async (o) => {
+            const { internalNotes: _hidden, ...safeOrder } = o;
+            return {
+              ...safeOrder,
+              customer: (
+                await db
+                  .select({ name: users.name, phone: users.phone })
+                  .from(users)
+                  .where(eq(users.id, o.userId))
+                  .limit(1)
+              )[0],
+              items: await db
+                .select()
+                .from(orderItems)
+                .where(eq(orderItems.orderId, o.id)),
+            };
+          }),
+        )
       : [];
 
   return {
@@ -277,7 +288,10 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const origin = req.headers.get("origin");
-    const expectedHost = req.headers.get("x-forwarded-host") || req.headers.get("host") || new URL(req.url).host;
+    const expectedHost =
+      req.headers.get("x-forwarded-host") ||
+      req.headers.get("host") ||
+      new URL(req.url).host;
     if (origin && new URL(origin).host !== expectedHost) {
       return json({ error: "Asal permintaan tidak valid." }, 403);
     }
@@ -349,7 +363,7 @@ export async function POST(req: Request) {
       if (
         !Number.isFinite(Date.parse(p.date + "T12:00:00+07:00")) ||
         new Date(p.date + "T12:00:00+07:00").toISOString().slice(0, 10) !==
-        p.date
+          p.date
       ) {
         throw Error("Tanggal tidak valid.");
       }
@@ -364,13 +378,13 @@ export async function POST(req: Request) {
       if (
         p.date === today &&
         Number(p.slot.slice(0, 2)) <=
-        Number(
-          new Intl.DateTimeFormat("en-GB", {
-            hour: "2-digit",
-            timeZone: "Asia/Jakarta",
-            hour12: false,
-          }).format(new Date()),
-        )
+          Number(
+            new Intl.DateTimeFormat("en-GB", {
+              hour: "2-digit",
+              timeZone: "Asia/Jakarta",
+              hour12: false,
+            }).format(new Date()),
+          )
       ) {
         throw Error("Jam penjemputan telah lewat. Pilih slot berikutnya.");
       }
@@ -522,7 +536,7 @@ export async function POST(req: Request) {
           if (
             !Number.isFinite(Date.parse(date + "T12:00:00+07:00")) ||
             new Date(date + "T12:00:00+07:00").toISOString().slice(0, 10) !==
-            date
+              date
           ) {
             throw Error("Tanggal tidak valid.");
           }
@@ -571,7 +585,9 @@ export async function POST(req: Request) {
         .update(tickets)
         .set({
           status: nextStatus,
-          ...(reply !== undefined ? { adminReply: reply, repliedAt: new Date() } : {}),
+          ...(reply !== undefined
+            ? { adminReply: reply, repliedAt: new Date() }
+            : {}),
         })
         .where(eq(tickets.id, ticketId))
         .returning();
@@ -667,7 +683,8 @@ export async function POST(req: Request) {
           courierId: courier.id,
           previousCourierId: o.courierId,
           assignedBy: auth.id,
-          reason: p.reason || (isReassign ? "Penggantian kurir" : "Penugasan awal"),
+          reason:
+            p.reason || (isReassign ? "Penggantian kurir" : "Penugasan awal"),
         });
 
         await tx.insert(events).values({
@@ -682,7 +699,9 @@ export async function POST(req: Request) {
           userId: o.userId,
           orderId: o.id,
           sender: "sistem",
-          title: isReassign ? "Kurir penjemputan diperbarui" : "Jadwal & kurir dikonfirmasi",
+          title: isReassign
+            ? "Kurir penjemputan diperbarui"
+            : "Jadwal & kurir dikonfirmasi",
           message: `Jadwal resmi: ${p.officialDate} (${p.officialSlot}). Petugas: ${courier.name} (${courier.phone}).`,
         });
       });
@@ -700,7 +719,11 @@ export async function POST(req: Request) {
             "13.00–15.00",
             "15.00–17.00",
           ]),
-          reason: z.string().trim().min(5, "Alasan usulan minimal 5 karakter.").max(300),
+          reason: z
+            .string()
+            .trim()
+            .min(5, "Alasan usulan minimal 5 karakter.")
+            .max(300),
         })
         .parse(b);
 
@@ -793,7 +816,9 @@ export async function POST(req: Request) {
                 ),
               );
             if (conflicts.length >= 3) {
-              throw Error("Kapasitas slot usulan baru saja penuh. Menunggu usulan ulang Admin.");
+              throw Error(
+                "Kapasitas slot usulan baru saja penuh. Menunggu usulan ulang Admin.",
+              );
             }
           }
           await tx
@@ -903,7 +928,11 @@ export async function POST(req: Request) {
       const p = z
         .object({
           orderId: z.string().uuid(),
-          reason: z.string().trim().min(5, "Alasan gagal jemput minimal 5 karakter.").max(300),
+          reason: z
+            .string()
+            .trim()
+            .min(5, "Alasan gagal jemput minimal 5 karakter.")
+            .max(300),
         })
         .parse(b);
       const [o] = await db
@@ -932,7 +961,10 @@ export async function POST(req: Request) {
           message: `Alasan: ${p.reason}`,
         });
       });
-    } else if (b.action === "updateCourierLocation" || b.action === "stopCourierLocation") {
+    } else if (
+      b.action === "updateCourierLocation" ||
+      b.action === "stopCourierLocation"
+    ) {
       if (auth.role !== "courier") {
         return json({ error: "Akses khusus Kurir." }, 403);
       }
@@ -941,7 +973,8 @@ export async function POST(req: Request) {
         .from(couriers)
         .where(eq(couriers.userId, auth.id))
         .limit(1);
-      if (!myCourier) return json({ error: "Profil kurir belum ditautkan." }, 404);
+      if (!myCourier)
+        return json({ error: "Profil kurir belum ditautkan." }, 404);
 
       if (b.action === "stopCourierLocation") {
         await db
@@ -1004,7 +1037,10 @@ export async function POST(req: Request) {
         .object({
           id: z.string().uuid().optional(),
           name: z.string().trim().min(2).max(80),
-          phone: z.string().trim().regex(/^(\+62|0)[0-9]{8,13}$/),
+          phone: z
+            .string()
+            .trim()
+            .regex(/^(\+62|0)[0-9]{8,13}$/),
           zone: z.string().trim().min(2).max(60),
           vehicle: z.string().trim().min(2).max(60),
           isActive: z.boolean().optional().default(true),
@@ -1036,7 +1072,12 @@ export async function POST(req: Request) {
       }
       const p = z
         .object({
-          id: z.string().trim().min(2).max(40).regex(/^[a-z0-9-]+$/),
+          id: z
+            .string()
+            .trim()
+            .min(2)
+            .max(40)
+            .regex(/^[a-z0-9-]+$/),
           name: z.string().trim().min(2).max(120),
           category: z.string().trim().min(2).max(60),
           price: z.number().int().min(0),
@@ -1057,7 +1098,10 @@ export async function POST(req: Request) {
             preparation: p.preparation,
           },
         });
-    } else if (b.action === "archiveMaterial" || b.action === "restoreMaterial") {
+    } else if (
+      b.action === "archiveMaterial" ||
+      b.action === "restoreMaterial"
+    ) {
       if (auth.role !== "operator") {
         return json({ error: "Akses khusus Admin." }, 403);
       }
@@ -1133,7 +1177,8 @@ export async function POST(req: Request) {
           },
           { weight: 0, cash: 0, points: 0 },
         );
-        const cash = total.weight > 0 ? Math.max(0, Math.round(total.cash) - o.fee) : 0;
+        const cash =
+          total.weight > 0 ? Math.max(0, Math.round(total.cash) - o.fee) : 0;
 
         await db.transaction(async (tx) => {
           const updated = await tx
@@ -1208,8 +1253,10 @@ export async function POST(req: Request) {
 
           const statusMsgs: Record<string, string> = {
             Dikonfirmasi: "Petugas telah mengonfirmasi jadwal penjemputanmu.",
-            "Menuju lokasi": "Driver sedang dalam perjalanan menuju titik jemputmu.",
-            Penimbangan: "Driver sudah tiba dan sedang melakukan penimbangan sampah.",
+            "Menuju lokasi":
+              "Driver sedang dalam perjalanan menuju titik jemputmu.",
+            Penimbangan:
+              "Driver sudah tiba dan sedang melakukan penimbangan sampah.",
           };
 
           await tx.insert(notifications).values({
@@ -1227,7 +1274,9 @@ export async function POST(req: Request) {
         await db
           .update(notifications)
           .set({ isRead: true })
-          .where(and(eq(notifications.id, nid), eq(notifications.userId, auth.id)));
+          .where(
+            and(eq(notifications.id, nid), eq(notifications.userId, auth.id)),
+          );
       } else {
         await db
           .update(notifications)
@@ -1241,7 +1290,11 @@ export async function POST(req: Request) {
       const p = z
         .object({
           orderId: z.string().uuid(),
-          message: z.string().trim().min(3, "Pesan minimal 3 karakter.").max(500),
+          message: z
+            .string()
+            .trim()
+            .min(3, "Pesan minimal 3 karakter.")
+            .max(500),
         })
         .parse(b);
       const [o] = await db
@@ -1281,7 +1334,8 @@ export async function POST(req: Request) {
 
         if (p.kind === "redeem_points") {
           if (p.amount < 50) throw Error("Penukaran minimal 50 SampPoints.");
-          if (p.amount > currentPoints) throw Error("SampPoints tidak mencukupi.");
+          if (p.amount > currentPoints)
+            throw Error("SampPoints tidak mencukupi.");
           const idr = p.amount * 100;
 
           await tx.insert(ledger).values({
@@ -1308,8 +1362,10 @@ export async function POST(req: Request) {
             message: `${p.amount} SampPoints ditukar menjadi Rp ${idr.toLocaleString("id-ID")} ke ${p.provider} (${p.phoneNumber}).`,
           });
         } else {
-          if (p.amount < 10000) throw Error("Penarikan saldo minimal Rp 10.000.");
-          if (p.amount > currentCash) throw Error("Saldo tunai tidak mencukupi.");
+          if (p.amount < 10000)
+            throw Error("Penarikan saldo minimal Rp 10.000.");
+          if (p.amount > currentCash)
+            throw Error("Saldo tunai tidak mencukupi.");
 
           await tx.insert(ledger).values({
             userId: auth.id,
