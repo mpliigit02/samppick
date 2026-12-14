@@ -163,3 +163,4 @@ INSERT INTO mission_definitions (id, title, description, reward, target, kind) V
   ('cardboard-cycle', 'Kardus kembali berguna', 'Lipat dan kumpulkan 2 kg kardus kering. Berat dihitung setelah petugas menimbangnya.', 75, 2, 'cardboard'),
   ('variety', 'Kenali tiga material', 'Setorkan tiga jenis material berbeda. Kamu bisa mengumpulkannya dalam beberapa penjemputan.', 120, 3, 'variety')
 ON CONFLICT (id) DO NOTHING;
+

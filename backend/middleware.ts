@@ -41,3 +41,4 @@ export async function requireRole(allowedRoles: Role[]): Promise<AuthResult> {
   }
   return auth;
 }
+
