@@ -103,20 +103,20 @@ async function snapshot(c: Context) {
         ...safeOrder,
         courier: assigned
           ? {
-              id: assigned.id,
-              name: assigned.name,
-              phone: assigned.phone,
-              vehicle: assigned.vehicle,
-              zone: assigned.zone,
-              ...(isActiveForTracking && assigned.isSharingLocation
-                ? {
-                    isSharingLocation: true,
-                    lastLat: assigned.lastLat,
-                    lastLng: assigned.lastLng,
-                    lastLocationAt: assigned.lastLocationAt,
-                  }
-                : { isSharingLocation: false }),
-            }
+            id: assigned.id,
+            name: assigned.name,
+            phone: assigned.phone,
+            vehicle: assigned.vehicle,
+            zone: assigned.zone,
+            ...(isActiveForTracking && assigned.isSharingLocation
+              ? {
+                isSharingLocation: true,
+                lastLat: assigned.lastLat,
+                lastLng: assigned.lastLng,
+                lastLocationAt: assigned.lastLocationAt,
+              }
+              : { isSharingLocation: false }),
+          }
           : null,
         items: await db
           .select()
