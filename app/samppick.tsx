@@ -2440,6 +2440,10 @@ export default function SampPick({
                           "Bagaimana cara mencairkan saldo SampWallet?",
                           "Saldo dapat dicairkan melalui fitur E-Wallet Beta yang tersedia pada halaman SampWallet.",
                         ],
+                        [
+                          "Bagaimana cara menghubungi operator?",
+                          "Gunakan menu tiket bantuan pada halaman Panduan & Bantuan.",
+                        ],
                       ].map(([q, a]) => (
                         <details key={q}>
                           <summary>{q}</summary>
