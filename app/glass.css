@@ -11,12 +11,10 @@
   --glass-border: rgba(255, 255, 255, 0.8);
   --glass-border-subtle: rgba(145, 160, 130, 0.22);
   --glass-shadow:
-    0 14px 34px -10px rgba(29, 48, 34, 0.09),
-    0 2px 8px rgba(29, 48, 34, 0.04),
+    0 14px 34px -10px rgba(29, 48, 34, 0.09), 0 2px 8px rgba(29, 48, 34, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.88);
   --glass-shadow-hover:
-    0 20px 42px -12px rgba(29, 48, 34, 0.14),
-    0 4px 12px rgba(29, 48, 34, 0.06),
+    0 20px 42px -12px rgba(29, 48, 34, 0.14), 0 4px 12px rgba(29, 48, 34, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --glass-blur: blur(12px) saturate(125%);
 }
@@ -24,15 +22,45 @@
 /* Organic ambient mesh canvas so translucent glass cards have depth */
 .app-shell {
   background:
-    radial-gradient(circle at 12% 18%, rgba(206, 224, 188, 0.45) 0%, transparent 42%),
-    radial-gradient(circle at 88% 24%, rgba(235, 225, 198, 0.48) 0%, transparent 40%),
-    radial-gradient(circle at 52% 85%, rgba(212, 229, 199, 0.38) 0%, transparent 48%),
+    radial-gradient(
+      circle at 12% 18%,
+      rgba(206, 224, 188, 0.45) 0%,
+      transparent 42%
+    ),
+    radial-gradient(
+      circle at 88% 24%,
+      rgba(235, 225, 198, 0.48) 0%,
+      transparent 40%
+    ),
+    radial-gradient(
+      circle at 52% 85%,
+      rgba(212, 229, 199, 0.38) 0%,
+      transparent 48%
+    ),
     #f3f1e8;
 }
 
 /* Shared Glassmorphic Surface */
-.home-shell :is(.panel, .education-banner, .pilot, .material-card, .impact-card, .pill-nav),
-.inner-shell :is(.panel, .order-card, .schedule-strip, .catalog-card, .quest-card, .pill-nav, .info-note, .support),
+.home-shell
+  :is(
+    .panel,
+    .education-banner,
+    .pilot,
+    .material-card,
+    .impact-card,
+    .pill-nav
+  ),
+.inner-shell
+  :is(
+    .panel,
+    .order-card,
+    .schedule-strip,
+    .catalog-card,
+    .quest-card,
+    .pill-nav,
+    .info-note,
+    .support
+  ),
 .app-shell .sidebar,
 .app-shell .modal {
   background: var(--glass-surface);
@@ -132,7 +160,11 @@
 .home-shell .empty-icon {
   width: 68px;
   height: 68px;
-  background: linear-gradient(135deg, rgba(215, 232, 198, 0.72), rgba(255, 255, 255, 0.72));
+  background: linear-gradient(
+    135deg,
+    rgba(215, 232, 198, 0.72),
+    rgba(255, 255, 255, 0.72)
+  );
   border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 10px 24px -6px rgba(44, 115, 81, 0.16);
   color: #2f573d;
@@ -215,7 +247,11 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: linear-gradient(135deg, rgba(220, 234, 203, 0.92), rgba(248, 251, 243, 0.92));
+  background: linear-gradient(
+    135deg,
+    rgba(220, 234, 203, 0.92),
+    rgba(248, 251, 243, 0.92)
+  );
   border: 1px solid rgba(255, 255, 255, 0.9);
   color: #2f4b35;
   font-weight: 700;
@@ -296,7 +332,11 @@
 
 /* Inner-shell & Modal Glass Polish */
 .inner-shell .quest-card.claimed {
-  background: linear-gradient(135deg, rgba(228, 236, 214, 0.78), rgba(248, 250, 241, 0.72));
+  background: linear-gradient(
+    135deg,
+    rgba(228, 236, 214, 0.78),
+    rgba(248, 250, 241, 0.72)
+  );
 }
 
 .inner-shell .support {
@@ -311,7 +351,9 @@
 
 .app-shell .modal {
   background: var(--glass-surface-strong);
-  box-shadow: 0 28px 60px -15px rgba(17, 31, 22, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 28px 60px -15px rgba(17, 31, 22, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 @media (max-width: 760px) {
@@ -359,7 +401,16 @@
 }
 
 /* Cursor-Responsive Cards, Buttons, Toggles & Sidebar */
-.app-shell :is(button, a, .nav-link, .material-choice, .pill-nav button, .filters button, .account-switch button) {
+.app-shell
+  :is(
+    button,
+    a,
+    .nav-link,
+    .material-choice,
+    .pill-nav button,
+    .filters button,
+    .account-switch button
+  ) {
   transition:
     transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
     background 0.2s ease,
@@ -369,11 +420,31 @@
     filter 0.18s ease;
 }
 
-.app-shell :is(.button, .text-button, .pill-nav button, .filters button, .account-switch button, .account-btn, .register-btn, .nav-link):hover:not(:disabled) {
+.app-shell
+  :is(
+    .button,
+    .text-button,
+    .pill-nav button,
+    .filters button,
+    .account-switch button,
+    .account-btn,
+    .register-btn,
+    .nav-link
+  ):hover:not(:disabled) {
   transform: translateY(-2px);
 }
 
-.app-shell :is(.button, .text-button, .pill-nav button, .filters button, .account-switch button, .account-btn, .register-btn, .nav-link):active:not(:disabled) {
+.app-shell
+  :is(
+    .button,
+    .text-button,
+    .pill-nav button,
+    .filters button,
+    .account-switch button,
+    .account-btn,
+    .register-btn,
+    .nav-link
+  ):active:not(:disabled) {
   transform: scale(0.97);
 }
 
@@ -488,7 +559,10 @@
   background: rgba(255, 255, 255, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.85);
   box-shadow: 0 4px 14px rgba(29, 48, 34, 0.04);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
 }
 
 .impact-pill:hover {
@@ -504,7 +578,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(215, 232, 198, 0.9), rgba(248, 251, 243, 0.9));
+  background: linear-gradient(
+    135deg,
+    rgba(215, 232, 198, 0.9),
+    rgba(248, 251, 243, 0.9)
+  );
   color: #21382b;
   flex-shrink: 0;
 }
@@ -534,7 +612,9 @@
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.52);
   border: 1px solid rgba(255, 255, 255, 0.82);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .chart-card:hover {
@@ -608,7 +688,10 @@
   background: rgba(255, 255, 255, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.84);
   box-shadow: 0 6px 18px -8px rgba(29, 48, 34, 0.06);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, background 0.22s ease;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    background 0.22s ease;
 }
 
 .news-card:hover {
@@ -680,7 +763,8 @@
     grid-template-columns: 1fr;
     gap: 10px;
   }
-  .app-shell :is(.button, .nav-link, .pill-nav button, .filters button, input, select) {
+  .app-shell
+    :is(.button, .nav-link, .pill-nav button, .filters button, input, select) {
     min-height: 44px;
   }
   .news-panel .section-heading {

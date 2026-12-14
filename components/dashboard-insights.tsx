@@ -108,7 +108,10 @@ export function DashboardInsights({
       ];
     }
 
-    const grouped = new Map<string, { label: string; kg: number; co2: number }>();
+    const grouped = new Map<
+      string,
+      { label: string; kg: number; co2: number }
+    >();
     for (const o of [...completedOrders].reverse()) {
       const key = o.date.slice(0, 7);
       const label = new Date(o.date + "T00:00:00").toLocaleDateString("id-ID", {
@@ -210,20 +213,47 @@ export function DashboardInsights({
           <div className="chart-card">
             <div className="chart-card-head">
               <h3>Tren Berat & CO₂e Terselamatkan</h3>
-              <small>{completedOrders.length > 0 ? "Per penjemputan" : "Simulasi target"}</small>
+              <small>
+                {completedOrders.length > 0
+                  ? "Per penjemputan"
+                  : "Simulasi target"}
+              </small>
             </div>
             <div className="chart-box">
               <ResponsiveContainer width="100%" height={210}>
-                <AreaChart data={trendData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
+                <AreaChart
+                  data={trendData}
+                  margin={{ top: 10, right: 12, left: -18, bottom: 0 }}
+                >
                   <defs>
                     <linearGradient id="samppickKg" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#2c7351" stopOpacity={0.38} />
-                      <stop offset="95%" stopColor="#2c7351" stopOpacity={0.02} />
+                      <stop
+                        offset="5%"
+                        stopColor="#2c7351"
+                        stopOpacity={0.38}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor="#2c7351"
+                        stopOpacity={0.02}
+                      />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,131,124,0.18)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="rgba(120,131,124,0.18)"
+                  />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: "#546250" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "#546250" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
                   <Tooltip
                     contentStyle={{
                       background: "rgba(255, 253, 247, 0.92)",
@@ -257,14 +287,33 @@ export function DashboardInsights({
           <div className="chart-card">
             <div className="chart-card-head">
               <h3>Komposisi Jenis Sampah (kg)</h3>
-              <small>{completedOrders.length > 0 ? "Terverifikasi" : "Contoh sebaran"}</small>
+              <small>
+                {completedOrders.length > 0
+                  ? "Terverifikasi"
+                  : "Contoh sebaran"}
+              </small>
             </div>
             <div className="chart-box">
               <ResponsiveContainer width="100%" height={210}>
-                <BarChart data={materialData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,131,124,0.18)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
+                <BarChart
+                  data={materialData}
+                  margin={{ top: 10, right: 12, left: -18, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="rgba(120,131,124,0.18)"
+                  />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 11, fill: "#546250" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "#546250" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
                   <Tooltip
                     contentStyle={{
                       background: "rgba(255, 253, 247, 0.92)",
@@ -274,7 +323,12 @@ export function DashboardInsights({
                       fontSize: "12px",
                     }}
                   />
-                  <Bar dataKey="kg" name="Berat (kg)" fill="#2c7351" radius={[10, 10, 4, 4]} />
+                  <Bar
+                    dataKey="kg"
+                    name="Berat (kg)"
+                    fill="#2c7351"
+                    radius={[10, 10, 4, 4]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -289,19 +343,28 @@ export function DashboardInsights({
               <Newspaper size={13} /> WAWASAN & BERITA GO GREEN
             </span>
             <h2>Kabar lingkungan & tips pilah terkini</h2>
-            <p>Pelajari dampak nyata pemilahan sampah dan praktik hijau dari rumah.</p>
+            <p>
+              Pelajari dampak nyata pemilahan sampah dan praktik hijau dari
+              rumah.
+            </p>
           </div>
-          <div className="filters news-filters" role="tablist" aria-label="Filter berita go green">
-            {["Semua", "Berita Go Green", "Tips Pilah", "Dampak Iklim"].map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                className={newsFilter === tab ? "selected" : ""}
-                onClick={() => setNewsFilter(tab)}
-              >
-                {tab}
-              </button>
-            ))}
+          <div
+            className="filters news-filters"
+            role="tablist"
+            aria-label="Filter berita go green"
+          >
+            {["Semua", "Berita Go Green", "Tips Pilah", "Dampak Iklim"].map(
+              (tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={newsFilter === tab ? "selected" : ""}
+                  onClick={() => setNewsFilter(tab)}
+                >
+                  {tab}
+                </button>
+              ),
+            )}
           </div>
         </div>
 
