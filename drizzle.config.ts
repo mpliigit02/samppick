@@ -1,3 +1,5 @@
+process.loadEnvFile(".env.local");
+
 import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({
@@ -8,3 +10,4 @@ export default defineConfig({
     url: process.env.DATABASE_URL ?? "",
   },
 });
+
