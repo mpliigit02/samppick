@@ -95,14 +95,15 @@ export async function POST(req: Request) {
       .returning();
 
     return Response.json({ data: created }, { status: 201 });
-  } catch (e: any) {
+  } catch (e: unknown) {
+    const err = e as { code?: string };
     if (e instanceof z.ZodError) {
       return Response.json(
         { error: e.issues[0]?.message || "Data material tidak valid." },
         { status: 400 },
       );
     }
-    if (e?.code === "23505") {
+    if (err?.code === "23505") {
       return Response.json(
         { error: "ID material sudah digunakan." },
         { status: 409 },

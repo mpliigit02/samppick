@@ -22,7 +22,7 @@ export async function GET(req: Request) {
         const data = await res.json();
         if (data.status === "OK" && Array.isArray(data.results)) {
           return Response.json({
-            results: data.results.slice(0, 5).map((r: any) => ({
+            results: data.results.slice(0, 5).map((r: { formatted_address: string; geometry: { location: { lat: number; lng: number } } }) => ({
               label: r.formatted_address,
               lat: r.geometry.location.lat,
               lng: r.geometry.location.lng,
@@ -45,7 +45,7 @@ export async function GET(req: Request) {
       );
       const nomData = await nomRes.json();
       const results = Array.isArray(nomData)
-        ? nomData.map((r: any) => ({
+        ? nomData.map((r: { display_name?: string; lat: string | number; lon: string | number }) => ({
             label: String(r.display_name || ""),
             lat: Number(r.lat),
             lng: Number(r.lon),

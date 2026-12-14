@@ -289,7 +289,7 @@ export async function POST(req: Request) {
     if (!c) return json({ error: "Silakan masuk terlebih dahulu." }, 401);
 
     const { auth, db } = c;
-    const b: any = await req.json();
+    const b = (await req.json()) as Record<string, unknown>;
 
     if (b.action === "profile") {
       const p = z
@@ -1085,12 +1085,12 @@ export async function POST(req: Request) {
         throw Error("Pesanan sudah berakhir.");
       }
 
+      const next = z.string().parse(b.status);
       const currentIdx = stages.indexOf(o.status);
-      const targetIdx = stages.indexOf(b.status);
+      const targetIdx = stages.indexOf(next);
       if (targetIdx <= currentIdx || targetIdx === -1) {
         throw Error("Urutan status tidak valid.");
       }
-      const next = b.status;
 
       if (next === "Selesai") {
         if (auth.role !== "operator") {
@@ -1341,7 +1341,8 @@ export async function POST(req: Request) {
     }
 
     return json(await snapshot(c));
-  } catch (e: any) {
+  } catch (e: unknown) {
+    const err = e as { code?: string; message?: string };
     if (e instanceof z.ZodError) {
       return json(
         {
@@ -1351,7 +1352,7 @@ export async function POST(req: Request) {
         400,
       );
     }
-    if (e?.code === "23505" || /unique|constraint/i.test(e?.message || "")) {
+    if (err?.code === "23505" || /unique|constraint/i.test(err?.message || "")) {
       return json(
         {
           error:
@@ -1360,14 +1361,14 @@ export async function POST(req: Request) {
         409,
       );
     }
-    if (/DATABASE_URL|ECONNREFUSED|connection/i.test(e?.message || "")) {
+    if (/DATABASE_URL|ECONNREFUSED|connection/i.test(err?.message || "")) {
       return json(
         { error: "Layanan data belum tersedia. Silakan coba kembali." },
         503,
       );
     }
     return json(
-      { error: e?.message || "Permintaan gagal. Silakan coba kembali." },
+      { error: err?.message || "Permintaan gagal. Silakan coba kembali." },
       400,
     );
   }
