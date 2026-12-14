@@ -2059,6 +2059,10 @@ export default function SampPick({ initialPage = "dashboard" }: { initialPage?: 
                           "Bagaimana data saya disimpan?",
                           "Data disimpan di basis data server dengan akses berdasarkan akun masuk. Unduh salinan dari halaman Riwayat.",
                         ],
+                        [
+                          "Bagaimana cara mencairkan saldo SampWallet?",
+                          "Saldo dapat dicairkan melalui fitur E-Wallet Beta yang tersedia pada halaman SampWallet.",
+                        ],
                       ].map(([q, a]) => (
                         <details key={q}>
                           <summary>{q}</summary>
