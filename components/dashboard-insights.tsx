@@ -138,14 +138,15 @@ export function DashboardInsights({
       }
     }
     if (totals.size === 0) {
-      return materials.slice(0, 5).map((m, idx) => ({
-        name: m.category,
+      const uniqueCategories = Array.from(new Set(materials.map((m) => m.category)));
+      return uniqueCategories.map((category, idx) => ({
+        name: category,
         kg: [2.4, 3.1, 1.8, 1.2, 0.9][idx] || 1,
       }));
     }
     return materials
       .map((m) => ({
-        name: m.name.split(" ")[0],
+        name: m.name,
         kg: Number((totals.get(m.id) || 0).toFixed(1)),
       }))
       .filter((x) => x.kg > 0);

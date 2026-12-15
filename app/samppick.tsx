@@ -108,8 +108,10 @@ const fresh = {
 };
 export default function SampPick({
   initialPage = "dashboard",
+  hasSession = true,
 }: {
   initialPage?: string;
+  hasSession?: boolean;
 }) {
   const [page, setPage] = useState(initialPage),
     [data, setData] = useState<any>(fresh),
@@ -185,10 +187,19 @@ export default function SampPick({
     }
   }
   useEffect(() => {
-    refresh();
-    const isBookingReturn =
-      location.hash === "#booking" &&
-      new URLSearchParams(location.search).has("akses");
+    if (hasSession) {
+      refresh();
+    } else {
+      const url = new URL(window.location.href);
+      const entry = url.searchParams.get("akses");
+      if (entry) {
+        setModal(entry === "daftar" ? "signup" : "login");
+        url.searchParams.delete("akses");
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
+      setLoading(false);
+    }
+    const isBookingReturn = location.hash === "#booking" && new URLSearchParams(location.search).has("akses");
     const draft = isBookingReturn ? takeBooking() : undefined;
     if (draft) {
       setStep(draft.step);
@@ -267,8 +278,8 @@ export default function SampPick({
     }
   }
   const [geoResults, setGeoResults] = useState<
-      { label: string; lat: number; lng: number }[]
-    >([]),
+    { label: string; lat: number; lng: number }[]
+  >([]),
     [geoBusy, setGeoBusy] = useState(false),
     [ewKind, setEwKind] = useState<"redeem_points" | "withdraw_cash">(
       "redeem_points",
@@ -297,7 +308,7 @@ export default function SampPick({
           .then((d) => {
             if (d && !d.error && d.user) setData(d);
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     }, 8000);
     return () => clearInterval(timer);
@@ -1083,7 +1094,13 @@ export default function SampPick({
                               Layanan
                               <select
                                 value={service}
-                                onChange={(e) => setService(e.target.value)}
+                                onChange={(e) => {
+                                  const nextService = e.target.value;
+                                  setService(nextService);
+                                  if (nextService === "Reguler" && !pickupDate) {
+                                    setPickupDate(today);
+                                  }
+                                }}
                               >
                                 <option>Terjadwal</option>
                                 <option>Reguler</option>
@@ -1243,6 +1260,7 @@ export default function SampPick({
                                 )
                               ) {
                                 setStep(1);
+                                setService("Terjadwal");
                                 setRequestKey(crypto.randomUUID());
                                 go("tracking");
                               }
@@ -1558,9 +1576,9 @@ export default function SampPick({
                                 <p>
                                   {ev
                                     ? new Date(ev.createdAt).toLocaleString(
-                                        "id-ID",
-                                        { timeZone: "Asia/Jakarta" },
-                                      ) + " WIB"
+                                      "id-ID",
+                                      { timeZone: "Asia/Jakarta" },
+                                    ) + " WIB"
                                     : "Menunggu pembaruan"}
                                 </p>
                               </div>
@@ -1728,12 +1746,12 @@ export default function SampPick({
                     (category === "Semua" || m.category === category) &&
                     m.name.toLowerCase().includes(query.toLowerCase()),
                 ) && (
-                  <Empty
-                    icon={Search}
-                    title="Jenis sampah tidak ditemukan"
-                    desc="Coba kata kunci lain atau ubah kategori."
-                  />
-                )}
+                    <Empty
+                      icon={Search}
+                      title="Jenis sampah tidak ditemukan"
+                      desc="Coba kata kunci lain atau ubah kategori."
+                    />
+                  )}
               </>
             )}
             {page === "missions" && (
@@ -1984,6 +2002,15 @@ export default function SampPick({
                       <input
                         type="number"
                         min={ewKind === "redeem_points" ? 50 : 10000}
+                        max={
+                          ewKind === "redeem_points"
+                            ? data.points >= 50
+                              ? data.points
+                              : undefined
+                            : data.balance >= 10000
+                              ? data.balance
+                              : undefined
+                        }
                         step={ewKind === "redeem_points" ? 10 : 1000}
                         value={ewAmount}
                         onChange={(e) => setEwAmount(e.target.value)}
@@ -2013,9 +2040,7 @@ export default function SampPick({
                             <small>
                               {tx.kind === "redeem_points"
                                 ? `Tukar ${tx.pointsUsed} SampPoints`
-                                : "Tarik
-                                
-                                saldo tunai"}{" "}
+                                : "Tarik saldo tunai"}{" "}
                               · {date(tx.createdAt)}
                             </small>
                           </div>
@@ -2037,14 +2062,16 @@ export default function SampPick({
                       {data.ledger.map((l: any) => (
                         <div className="transaction" key={l.id}>
                           <span className="transaction-icon">
-                            <Plus size={18} />
+                            {l.cash < 0 || l.points < 0 ? <Minus size={18} /> : <Plus size={18} />}
                           </span>
                           <div>
                             <b>{l.title}</b>
                             <small>{date(l.createdAt)}</small>
                           </div>
                           <strong>
-                            {l.cash ? money(l.cash) : `+${l.points} poin`}
+                            {l.cash
+                              ? money(l.cash)
+                              : `${l.points > 0 ? "+" : ""}${l.points} poin`}
                           </strong>
                         </div>
                       ))}
