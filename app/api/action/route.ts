@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
@@ -17,7 +18,7 @@ import {
   wasteMaterials,
 } from "@/db/schema";
 import { ensureSeedData } from "@/db/seed";
-import { getAuthUser, type AuthUser } from "@/lib/auth";
+import { getAuthUser, hashPassword, type AuthUser } from "@/lib/auth";
 import { materials, missionProgress, missions, stages } from "@/lib/domain";
 
 export const dynamic = "force-dynamic";
@@ -143,72 +144,72 @@ async function snapshot(c: Context) {
   const operatorQueue =
     user.role === "operator"
       ? await Promise.all(
-          (
-            await db
+        (
+          await db
+            .select()
+            .from(orders)
+            .where(isNull(orders.deletedAt))
+            .orderBy(desc(orders.createdAt))
+            .limit(100)
+        ).map(async (o) => {
+          const assigned = o.courierId
+            ? courierMap.get(o.courierId) || null
+            : null;
+          return {
+            ...o,
+            customer: (
+              await db
+                .select({ name: users.name, phone: users.phone })
+                .from(users)
+                .where(eq(users.id, o.userId))
+                .limit(1)
+            )[0],
+            courier: assigned,
+            items: await db
               .select()
-              .from(orders)
-              .where(isNull(orders.deletedAt))
-              .orderBy(desc(orders.createdAt))
-              .limit(100)
-          ).map(async (o) => {
-            const assigned = o.courierId
-              ? courierMap.get(o.courierId) || null
-              : null;
-            return {
-              ...o,
-              customer: (
-                await db
-                  .select({ name: users.name, phone: users.phone })
-                  .from(users)
-                  .where(eq(users.id, o.userId))
-                  .limit(1)
-              )[0],
-              courier: assigned,
-              items: await db
-                .select()
-                .from(orderItems)
-                .where(eq(orderItems.orderId, o.id)),
-              events: await db
-                .select()
-                .from(events)
-                .where(eq(events.orderId, o.id))
-                .orderBy(events.createdAt),
-              assignments: await db
-                .select()
-                .from(orderAssignments)
-                .where(eq(orderAssignments.orderId, o.id))
-                .orderBy(desc(orderAssignments.createdAt)),
-              proposals: await db
-                .select()
-                .from(scheduleProposals)
-                .where(eq(scheduleProposals.orderId, o.id))
-                .orderBy(desc(scheduleProposals.createdAt)),
-            };
-          }),
-        )
+              .from(orderItems)
+              .where(eq(orderItems.orderId, o.id)),
+            events: await db
+              .select()
+              .from(events)
+              .where(eq(events.orderId, o.id))
+              .orderBy(events.createdAt),
+            assignments: await db
+              .select()
+              .from(orderAssignments)
+              .where(eq(orderAssignments.orderId, o.id))
+              .orderBy(desc(orderAssignments.createdAt)),
+            proposals: await db
+              .select()
+              .from(scheduleProposals)
+              .where(eq(scheduleProposals.orderId, o.id))
+              .orderBy(desc(scheduleProposals.createdAt)),
+          };
+        }),
+      )
       : [];
 
   const operatorTickets =
     user.role === "operator"
       ? await Promise.all(
-          (
+        (
+          await db
+            .select()
+            .from(tickets)
+            .where(isNull(tickets.deletedAt))
+            .orderBy(desc(tickets.createdAt))
+            .limit(100)
+        ).map(async (t) => ({
+          ...t,
+          customer: (
             await db
-              .select()
-              .from(tickets)
-              .where(isNull(tickets.deletedAt))
-              .orderBy(desc(tickets.createdAt))
-              .limit(100)
-          ).map(async (t) => ({
-            ...t,
-            customer: (
-              await db
-                .select({ name: users.name, phone: users.phone })
-                .from(users)
-                .where(eq(users.id, t.userId))
-                .limit(1)
-            )[0],
-          })),
-        )
+              .select({ name: users.name, phone: users.phone })
+              .from(users)
+              .where(eq(users.id, t.userId))
+              .limit(1)
+          )[0],
+        })),
+      )
       : [];
 
   const adminMaterials =
@@ -224,36 +225,36 @@ async function snapshot(c: Context) {
   const courierTasks =
     user.role === "courier" && myCourier
       ? await Promise.all(
-          (
-            await db
+        (
+          await db
+            .select()
+            .from(orders)
+            .where(
+              and(
+                eq(orders.courierId, myCourier.id),
+                isNull(orders.deletedAt),
+              ),
+            )
+            .orderBy(desc(orders.createdAt))
+            .limit(50)
+        ).map(async (o) => {
+          const { internalNotes: _hidden, ...safeOrder } = o;
+          return {
+            ...safeOrder,
+            customer: (
+              await db
+                .select({ name: users.name, phone: users.phone })
+                .from(users)
+                .where(eq(users.id, o.userId))
+                .limit(1)
+            )[0],
+            items: await db
               .select()
-              .from(orders)
-              .where(
-                and(
-                  eq(orders.courierId, myCourier.id),
-                  isNull(orders.deletedAt),
-                ),
-              )
-              .orderBy(desc(orders.createdAt))
-              .limit(50)
-          ).map(async (o) => {
-            const { internalNotes: _hidden, ...safeOrder } = o;
-            return {
-              ...safeOrder,
-              customer: (
-                await db
-                  .select({ name: users.name, phone: users.phone })
-                  .from(users)
-                  .where(eq(users.id, o.userId))
-                  .limit(1)
-              )[0],
-              items: await db
-                .select()
-                .from(orderItems)
-                .where(eq(orderItems.orderId, o.id)),
-            };
-          }),
-        )
+              .from(orderItems)
+              .where(eq(orderItems.orderId, o.id)),
+          };
+        }),
+      )
       : [];
 
   return {
@@ -304,6 +305,7 @@ export async function POST(req: Request) {
 
     const { auth, db } = c;
     const b = (await req.json()) as Record<string, unknown>;
+    let extraPayload: Record<string, unknown> = {};
 
     if (b.action === "profile") {
       const p = z
@@ -363,7 +365,7 @@ export async function POST(req: Request) {
       if (
         !Number.isFinite(Date.parse(p.date + "T12:00:00+07:00")) ||
         new Date(p.date + "T12:00:00+07:00").toISOString().slice(0, 10) !==
-          p.date
+        p.date
       ) {
         throw Error("Tanggal tidak valid.");
       }
@@ -378,13 +380,13 @@ export async function POST(req: Request) {
       if (
         p.date === today &&
         Number(p.slot.slice(0, 2)) <=
-          Number(
-            new Intl.DateTimeFormat("en-GB", {
-              hour: "2-digit",
-              timeZone: "Asia/Jakarta",
-              hour12: false,
-            }).format(new Date()),
-          )
+        Number(
+          new Intl.DateTimeFormat("en-GB", {
+            hour: "2-digit",
+            timeZone: "Asia/Jakarta",
+            hour12: false,
+          }).format(new Date()),
+        )
       ) {
         throw Error("Jam penjemputan telah lewat. Pilih slot berikutnya.");
       }
@@ -536,7 +538,7 @@ export async function POST(req: Request) {
           if (
             !Number.isFinite(Date.parse(date + "T12:00:00+07:00")) ||
             new Date(date + "T12:00:00+07:00").toISOString().slice(0, 10) !==
-              date
+            date
           ) {
             throw Error("Tanggal tidak valid.");
           }
@@ -1184,6 +1186,8 @@ export async function POST(req: Request) {
           zone: z.string().trim().min(2).max(60),
           vehicle: z.string().trim().min(2).max(60),
           isActive: z.boolean().optional().default(true),
+          email: z.string().trim().toLowerCase().email().optional().or(z.literal("")),
+          password: z.string().min(6).max(100).optional().or(z.literal("")),
         })
         .parse(b);
       if (p.id) {
@@ -1198,13 +1202,61 @@ export async function POST(req: Request) {
           })
           .where(eq(couriers.id, p.id));
       } else {
-        await db.insert(couriers).values({
-          name: p.name,
-          phone: p.phone,
-          zone: p.zone,
-          vehicle: p.vehicle,
-          isActive: p.isActive,
+        const slug =
+          p.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, ".")
+            .replace(/^\.+|\.+$/g, "")
+            .slice(0, 20) || "kurir";
+        const courierEmail =
+          p.email && p.email.length > 0
+            ? p.email
+            : `${slug}.${crypto.randomInt(100, 999)}@samppick.test`;
+        const rawPassword =
+          p.password && p.password.length >= 6
+            ? p.password
+            : `Kurir${crypto.randomInt(1000, 9999)}!`;
+
+        await db.transaction(async (tx) => {
+          const [existingUser] = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.email, courierEmail))
+            .limit(1);
+          if (existingUser) {
+            throw Error("Email kurir sudah terdaftar. Gunakan email lain.");
+          }
+
+          const [newUser] = await tx
+            .insert(users)
+            .values({
+              email: courierEmail,
+              passwordHash: hashPassword(rawPassword),
+              name: p.name,
+              phone: p.phone,
+              address: p.zone,
+              role: "courier",
+              quizPassed: 1,
+            })
+            .returning({ id: users.id });
+
+          await tx.insert(couriers).values({
+            userId: newUser.id,
+            name: p.name,
+            phone: p.phone,
+            zone: p.zone,
+            vehicle: p.vehicle,
+            isActive: p.isActive,
+          });
         });
+
+        extraPayload = {
+          createdCourierAccount: {
+            name: p.name,
+            email: courierEmail,
+            password: rawPassword,
+          },
+        };
       }
     } else if (b.action === "upsertMaterial") {
       if (auth.role !== "operator") {
@@ -1536,7 +1588,7 @@ export async function POST(req: Request) {
       throw Error("Tindakan tidak tersedia.");
     }
 
-    return json(await snapshot(c));
+    return json({ ...(await snapshot(c)), ...extraPayload });
   } catch (e: unknown) {
     const err = e as { code?: string; message?: string };
     if (e instanceof z.ZodError) {

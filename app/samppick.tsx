@@ -252,7 +252,15 @@ export default function SampPick({
       window.history.replaceState(null, "", "#dashboard");
       setPage("dashboard");
     }
-  }, [loading, page, data.user.role]);
+    if (!loading && auth && data.user.role === "operator" && page !== "operations") {
+      window.history.replaceState(null, "", "#operations");
+      setPage("operations");
+    }
+    if (!loading && auth && data.user.role === "courier" && page !== "courier") {
+      window.history.replaceState(null, "", "#courier");
+      setPage("courier");
+    }
+  }, [loading, auth, page, data.user.role]);
   function go(p: string) {
     setPage(p);
     location.hash = p;
@@ -529,38 +537,40 @@ export default function SampPick({
         <img src="/favicon.svg" alt="" />
         SampPick
       </a>
-      <nav className="pill-nav" aria-label="Navigasi utama">
-        <button
-          aria-current={page === "dashboard" ? "page" : undefined}
-          onClick={() => go("dashboard")}
-        >
-          Beranda
-        </button>
-        <button
-          aria-current={page === "booking" ? "page" : undefined}
-          onClick={() => go("booking")}
-        >
-          Penjemputan
-        </button>
-        <button
-          aria-current={page === "catalog" ? "page" : undefined}
-          onClick={() => go("catalog")}
-        >
-          Katalog
-        </button>
-        <button
-          aria-current={page === "missions" ? "page" : undefined}
-          onClick={() => go("missions")}
-        >
-          Misi
-        </button>
-        <button
-          aria-current={page === "team" ? "page" : undefined}
-          onClick={() => go("team")}
-        >
-          Profil Tim
-        </button>
-      </nav>
+      {data.user.role !== "operator" && data.user.role !== "courier" && (
+        <nav className="pill-nav" aria-label="Navigasi utama">
+          <button
+            aria-current={page === "dashboard" ? "page" : undefined}
+            onClick={() => go("dashboard")}
+          >
+            Beranda
+          </button>
+          <button
+            aria-current={page === "booking" ? "page" : undefined}
+            onClick={() => go("booking")}
+          >
+            Penjemputan
+          </button>
+          <button
+            aria-current={page === "catalog" ? "page" : undefined}
+            onClick={() => go("catalog")}
+          >
+            Katalog
+          </button>
+          <button
+            aria-current={page === "missions" ? "page" : undefined}
+            onClick={() => go("missions")}
+          >
+            Misi
+          </button>
+          <button
+            aria-current={page === "team" ? "page" : undefined}
+            onClick={() => go("team")}
+          >
+            Profil Tim
+          </button>
+        </nav>
+      )}
       <div className="entry-controls">
         {auth && (
           <button
@@ -621,21 +631,22 @@ export default function SampPick({
         </a>
         <div className="nav-caption">RUANG AKTIVITAS</div>
         <nav>
-          {nav.map(([id, label, Icon]) => (
-            <button
-              key={id}
-              title={label}
-              aria-label={label}
-              aria-current={page === id ? "page" : undefined}
-              className={"nav-link " + (page === id ? "active" : "")}
-              onClick={() => go(id)}
-            >
-              <Icon size={19} />
-              <span>{label}</span>
-              {id === "tracking" && active.length > 0 && <b>{active.length}</b>}
-              {id === "missions" && <span className="new-label">BARU</span>}
-            </button>
-          ))}
+          {data.user.role !== "operator" && data.user.role !== "courier" &&
+            nav.map(([id, label, Icon]) => (
+              <button
+                key={id}
+                title={label}
+                aria-label={label}
+                aria-current={page === id ? "page" : undefined}
+                className={"nav-link " + (page === id ? "active" : "")}
+                onClick={() => go(id)}
+              >
+                <Icon size={19} />
+                <span>{label}</span>
+                {id === "tracking" && active.length > 0 && <b>{active.length}</b>}
+                {id === "missions" && <span className="new-label">BARU</span>}
+              </button>
+            ))}
           {data.user.role === "operator" && (
             <button
               className={"nav-link " + (page === "operations" ? "active" : "")}
@@ -2231,8 +2242,52 @@ export default function SampPick({
                     </button>
                   </div>
                 </div>
+                {(data.notifications || []).length > 0 && (
+                  <section className="panel" style={{ marginBottom: 18 }}>
+                    <div className="section-heading">
+                      <h2>
+                        Notifikasi Masuk{" "}
+                        {unreadCount > 0 && (
+                          <span className="tag green">{unreadCount} baru</span>
+                        )}
+                      </h2>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() =>
+                            action({ action: "readNotifications" }, "Notifikasi ditandai sudah dibaca.")
+                          }
+                        >
+                          Tandai semua dibaca
+                        </button>
+                      )}
+                    </div>
+                    <div className="transactions">
+                      {(data.notifications || []).slice(0, 5).map((n: any) => (
+                        <div className="transaction" key={n.id}>
+                          <span className="transaction-icon">
+                            <Bell size={16} />
+                          </span>
+                          <div>
+                            <b>
+                              {n.title} {!n.isRead && <span className="tag green">Baru</span>}
+                            </b>
+                            <small>
+                              {n.message} · {date(n.createdAt)}
+                            </small>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 <div className="cards-grid">
                   {(data.courierTasks || [])
+                    .filter(
+                      (o: any) =>
+                        !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+                    )
                     .slice()
                     .sort(
                       (a: any, b: any) =>
@@ -2513,14 +2568,50 @@ export default function SampPick({
                       </section>
                     ))}
                 </div>
-                {(data.courierTasks || []).length === 0 && (
+                {(data.courierTasks || []).filter(
+                  (o: any) =>
+                    !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+                ).length === 0 && (
                   <div className="empty compact">
                     <Truck size={30} />
-                    <h3>Belum ada tugas penjemputan</h3>
+                    <h3>Belum ada tugas penjemputan aktif</h3>
                     <p>
                       Pesanan akan muncul di sini setelah Admin menugaskan Anda sebagai kurir penjemput.
                     </p>
                   </div>
+                )}
+                {(data.courierTasks || []).filter((o: any) =>
+                  ["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+                ).length > 0 && (
+                  <section className="panel" style={{ marginTop: 18 }}>
+                    <div className="section-heading">
+                      <h2>Riwayat Jemputan Kurir</h2>
+                    </div>
+                    <div className="transactions">
+                      {(data.courierTasks || [])
+                        .filter((o: any) =>
+                          ["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+                        )
+                        .map((o: any) => (
+                          <div className="transaction" key={o.id}>
+                            <span className="transaction-icon">
+                              <History size={16} />
+                            </span>
+                            <div>
+                              <b>
+                                SP-{o.id.slice(0, 8)} · {o.status}
+                              </b>
+                              <small>
+                                {o.officialDate || o.date} ({o.officialSlot || o.slot}) ·{" "}
+                                {o.address}
+                                {o.actualWeight ? ` · ${o.actualWeight} kg` : ""}
+                              </small>
+                            </div>
+                            <span className="tag">{o.customer?.name || "Pelanggan"}</span>
+                          </div>
+                        ))}
+                    </div>
+                  </section>
                 )}
               </>
             )}

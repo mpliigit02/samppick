@@ -146,27 +146,6 @@ export function AccountEntry({ mode, switchMode, onComplete }: EntryProps) {
                 : "Masuk ke SampPick"}
           </button>
         </form>
-        {!signup && (
-          <div
-            style={{
-              marginTop: 14,
-              paddingTop: 12,
-              borderTop: "1px solid rgba(120,131,124,0.2)",
-              display: "flex",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-              fontSize: "0.85rem",
-            }}
-          >
-            <a href="/kurir/login" className="text-button">
-              Portal Kurir
-            </a>
-            <a href="/admin/login" className="text-button">
-              Portal Admin
-            </a>
-          </div>
-        )}
       </div>
     </>
   );

@@ -561,10 +561,37 @@ export function AdminWorkspace({
 
           <section className="panel">
             <h2>Tambah Kurir Baru</h2>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              Akun login kurir otomatis dibuat saat data kurir disimpan.
+            </p>
+            {data.createdCourierAccount && (
+              <div
+                className="review-box"
+                style={{
+                  marginBottom: 14,
+                  background: "rgba(44, 115, 81, 0.1)",
+                  border: "1px solid rgba(44, 115, 81, 0.35)",
+                }}
+              >
+                <span className="tag green">AKUN KURIR BERHASIL DIBUAT</span>
+                <p style={{ marginTop: 8 }}>
+                  Berikan kredensial ini kepada <b>{data.createdCourierAccount.name}</b> untuk login:
+                </p>
+                <p>
+                  Email: <b>{data.createdCourierAccount.email}</b>
+                </p>
+                <p>
+                  Password: <b>{data.createdCourierAccount.password}</b>
+                </p>
+              </div>
+            )}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const f = new FormData(e.currentTarget);
+                const form = e.currentTarget;
+                const f = new FormData(form);
+                const email = String(f.get("email") || "").trim();
+                const password = String(f.get("password") || "");
                 const ok = await action(
                   {
                     action: "upsertCourier",
@@ -572,10 +599,12 @@ export function AdminWorkspace({
                     phone: f.get("phone"),
                     zone: f.get("zone"),
                     vehicle: f.get("vehicle"),
+                    email,
+                    password,
                   },
-                  "Kurir baru ditambahkan.",
+                  "Kurir baru & akun login berhasil dibuat.",
                 );
-                if (ok) e.currentTarget.reset();
+                if (ok) form.reset();
               }}
             >
               <label className="field">
@@ -589,6 +618,24 @@ export function AdminWorkspace({
                   required
                   pattern="(\+62|0)[0-9]{8,13}"
                   placeholder="081234567890"
+                />
+              </label>
+              <label className="field">
+                Email Login Kurir
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  placeholder="kurir.nama@samppick.test"
+                />
+              </label>
+              <label className="field">
+                Kata Sandi Sementara (opsional)
+                <input
+                  name="password"
+                  type="text"
+                  minLength={6}
+                  placeholder="Kosongkan untuk dibuat otomatis"
                 />
               </label>
               <label className="field">
@@ -606,7 +653,7 @@ export function AdminWorkspace({
                 <input name="vehicle" required defaultValue="Motor Bak" />
               </label>
               <button className="button primary full" disabled={busy}>
-                Simpan Kurir
+                Simpan Kurir & Buat Akun
               </button>
             </form>
           </section>
