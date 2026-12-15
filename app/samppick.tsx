@@ -146,11 +146,16 @@ export default function SampPick({
   const [selectedDay, setSelectedDay] = useState("");
   const [courierActionOrderId, setCourierActionOrderId] = useState("");
   const [courierActionKind, setCourierActionKind] = useState<
-    "" | "fail" | "reschedule" | "reassign"
+    "" | "fail" | "reschedule" | "reassign" | "field" | "chat"
   >("");
   const [courierReason, setCourierReason] = useState("");
+  const [courierFieldCond, setCourierFieldCond] = useState("Pelanggan tidak ada di lokasi");
   const [courierNewDate, setCourierNewDate] = useState("");
   const [courierNewSlot, setCourierNewSlot] = useState("08.00–10.00");
+  const [courierChatTarget, setCourierChatTarget] = useState<"customer" | "operator">("customer");
+  const [customerChatTarget, setCustomerChatTarget] = useState<"courier" | "operator">("operator");
+  const [customerChatMsg, setCustomerChatMsg] = useState("");
+  const prevUnreadRef = useRef<number | null>(null);
   const toast = (s: string) => {
     setMessage(s);
   };
@@ -315,18 +320,59 @@ export default function SampPick({
   }, [data.user?.phone, ewPhone]);
 
   useEffect(() => {
+    if (!auth) {
+      prevUnreadRef.current = null;
+      return;
+    }
+    if (prevUnreadRef.current !== null && unreadCount > prevUnreadRef.current) {
+      try {
+        const Ctx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (Ctx) {
+          const ctx = new Ctx();
+          const now = ctx.currentTime;
+          [880, 1174.66].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq, now + i * 0.11);
+            gain.gain.setValueAtTime(0.08, now + i * 0.11);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.18);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + i * 0.11);
+            osc.stop(now + i * 0.11 + 0.2);
+          });
+        }
+      } catch {
+        // ignore audio context block before user gesture
+      }
+    }
+    prevUnreadRef.current = unreadCount;
+  }, [auth, unreadCount]);
+
+  useEffect(() => {
     if (!auth) return;
-    const timer = setInterval(() => {
+    const syncLatest = () => {
       if (document.visibilityState === "visible") {
         fetch("/api/action")
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
             if (d && !d.error && d.user) setData(d);
           })
-          .catch(() => { });
+          .catch(() => {});
       }
-    }, 8000);
-    return () => clearInterval(timer);
+    };
+    const timer = setInterval(syncLatest, 3000);
+    window.addEventListener("focus", syncLatest);
+    document.addEventListener("visibilitychange", syncLatest);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", syncLatest);
+      document.removeEventListener("visibilitychange", syncLatest);
+    };
   }, [auth]);
 
   async function searchAddressOnMap(q: string) {
@@ -466,33 +512,121 @@ export default function SampPick({
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
   }).format(new Date());
-  function exportData() {
+  function exportCsv() {
     if (!auth) {
       setModal("login");
       return;
     }
-    const blob = new Blob(
-      [
-        JSON.stringify(
-          {
-            exportedAt: new Date().toISOString(),
-            profile: data.user,
-            orders: data.orders,
-            transactions: data.ledger,
-            missions: data.claims,
-          },
-          null,
-          2,
-        ),
-      ],
-      { type: "application/json" },
-    );
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines: string[] = [
+      "LAPORAN DATA SAMPPICK",
+      `Nama,${esc(data.user.name)}`,
+      `Email,${esc(data.user.email)}`,
+      `No HP,${esc(data.user.phone)}`,
+      `Saldo Tunai,${data.balance}`,
+      `SampPoints,${data.points}`,
+      "",
+      "RIWAYAT PESANAN PENJEMPUTAN",
+      "Kode,Layanan,Tanggal,Slot,Status,Alamat,Berat Aktual (kg),Hasil Tunai (Rp),SampPoints",
+      ...(data.orders || []).map((o: any) =>
+        [
+          `SP-${o.id.slice(0, 8).toUpperCase()}`,
+          o.service,
+          o.officialDate || o.date,
+          o.officialSlot || o.slot,
+          o.status,
+          o.address,
+          o.actualWeight || 0,
+          o.actualCash || 0,
+          o.actualPoints || 0,
+        ]
+          .map(esc)
+          .join(","),
+      ),
+      "",
+      "AKTIVITAS DOMPET SAMPWALLET",
+      "Tanggal,Keterangan,Poin,Tunai (Rp)",
+      ...(data.ledger || []).map((l: any) =>
+        [date(l.createdAt), l.title, l.points, l.cash].map(esc).join(","),
+      ),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
     const u = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = u;
-    a.download = "SampPick-data-saya.json";
+    a.download = "SampPick-data-saya.csv";
     a.click();
     URL.revokeObjectURL(u);
+  }
+
+  function exportPdf() {
+    if (!auth) {
+      setModal("login");
+      return;
+    }
+    const w = window.open("", "_blank", "width=840,height=900");
+    if (!w) {
+      toast("Izinkan pop-up browser untuk mencetak/menyimpan PDF.");
+      return;
+    }
+    const orderRows = (data.orders || [])
+      .map(
+        (o: any) => `
+        <tr>
+          <td>SP-${o.id.slice(0, 8).toUpperCase()}</td>
+          <td>${o.officialDate || o.date} (${o.officialSlot || o.slot})</td>
+          <td>${o.status}</td>
+          <td>${o.actualWeight || 0} kg</td>
+          <td>${money(o.actualCash || 0)}</td>
+        </tr>`,
+      )
+      .join("");
+    const ledgerRows = (data.ledger || [])
+      .map(
+        (l: any) => `
+        <tr>
+          <td>${date(l.createdAt)}</td>
+          <td>${l.title}</td>
+          <td>${l.points || 0}</td>
+          <td>${money(l.cash || 0)}</td>
+        </tr>`,
+      )
+      .join("");
+    w.document.write(`<!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Laporan Data SampPick - ${data.user.name || "Pengguna"}</title>
+          <style>
+            body { font-family: system-ui, sans-serif; padding: 28px; color: #1d281e; }
+            h1 { margin: 0 0 4px; color: #2c7351; }
+            h2 { margin: 22px 0 8px; font-size: 16px; }
+            p { margin: 2px 0; font-size: 13px; color: #4a554c; }
+            table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+            th, td { border: 1px solid #d5ddd2; padding: 7px 9px; text-align: left; }
+            th { background: #f3f6f0; }
+          </style>
+        </head>
+        <body>
+          <h1>Laporan Aktivitas SampPick</h1>
+          <p><b>Nama:</b> ${data.user.name || "-"} · <b>Email:</b> ${data.user.email || "-"} · <b>HP:</b> ${data.user.phone || "-"}</p>
+          <p><b>Saldo Tunai:</b> ${money(data.balance)} · <b>SampPoints:</b> ${data.points} poin</p>
+          <h2>Riwayat Pesanan Penjemputan</h2>
+          <table>
+            <thead><tr><th>Kode</th><th>Jadwal</th><th>Status</th><th>Berat</th><th>Hasil</th></tr></thead>
+            <tbody>${orderRows || "<tr><td colspan='5'>Belum ada pesanan</td></tr>"}</tbody>
+          </table>
+          <h2>Aktivitas SampWallet</h2>
+          <table>
+            <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Poin</th><th>Tunai</th></tr></thead>
+            <tbody>${ledgerRows || "<tr><td colspan='4'>Belum ada aktivitas</td></tr>"}</tbody>
+          </table>
+          <script>window.onload = () => { window.print(); };</script>
+        </body>
+      </html>`);
+    w.document.close();
   }
   const button = (label: string, p: string) => (
     <button className="button primary" onClick={() => go(p)}>
@@ -1574,6 +1708,59 @@ export default function SampPick({
                             <RefreshCw size={15} /> Perbarui
                           </button>
                         </div>
+                        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(120,131,124,0.2)" }}>
+                          <h3>Chat dengan Kurir &amp; Admin</h3>
+                          <div className="transactions" style={{ marginTop: 8, maxHeight: 160, overflowY: "auto" }}>
+                            {(tracked.events || [])
+                              .filter((e: any) => String(e.note || "").startsWith("[CHAT:"))
+                              .map((e: any) => (
+                                <div className="transaction" key={e.id}>
+                                  <div>
+                                    <b>{String(e.note).replace(/^\[CHAT:[^\]]+\]\s*/, "")}</b>
+                                    <small>{date(e.createdAt)}</small>
+                                  </div>
+                                </div>
+                              ))}
+                          </div>
+                          <form
+                            style={{ marginTop: 8, display: "grid", gap: 8 }}
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              if (!customerChatMsg.trim()) return;
+                              const ok = await action(
+                                {
+                                  action: "sendOrderChat",
+                                  orderId: tracked.id,
+                                  target: customerChatTarget,
+                                  message: customerChatMsg.trim(),
+                                },
+                                "Pesan terkirim.",
+                              );
+                              if (ok) setCustomerChatMsg("");
+                            }}
+                          >
+                            <div className="two-fields">
+                              <select
+                                value={customerChatTarget}
+                                onChange={(e) => setCustomerChatTarget(e.target.value as "courier" | "operator")}
+                              >
+                                <option value="operator">Kirim ke Admin/Owner</option>
+                                {tracked.courier && (
+                                  <option value="courier">Kirim ke Kurir ({tracked.courier.name})</option>
+                                )}
+                              </select>
+                              <input
+                                value={customerChatMsg}
+                                onChange={(e) => setCustomerChatMsg(e.target.value)}
+                                placeholder="Tulis pesan untuk kurir atau admin…"
+                                required
+                              />
+                            </div>
+                            <button className="button outline" disabled={busy}>
+                              <Send size={14} /> Kirim Pesan
+                            </button>
+                          </form>
+                        </div>
                       </section>
                       <section className="panel">
                         <h2>Status penjemputan</h2>
@@ -2071,9 +2258,14 @@ export default function SampPick({
                 <section className="panel">
                   <div className="section-heading">
                     <h2>Aktivitas dompet</h2>
-                    <button className="text-button" onClick={exportData}>
-                      <Download size={16} /> Unduh data
-                    </button>
+                    <div className="row" style={{ gap: 8 }}>
+                      <button className="text-button" onClick={exportCsv}>
+                        <Download size={16} /> Excel (.csv)
+                      </button>
+                      <button className="text-button" onClick={exportPdf}>
+                        <Download size={16} /> PDF
+                      </button>
+                    </div>
                   </div>
                   {data.ledger.length ? (
                     <div className="transactions">
@@ -2126,9 +2318,14 @@ export default function SampPick({
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </div>
-                  <button className="button outline" onClick={exportData}>
-                    <Download size={17} /> Unduh data saya
-                  </button>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="button outline" onClick={exportCsv}>
+                      <Download size={17} /> Excel (.csv)
+                    </button>
+                    <button className="button outline" onClick={exportPdf}>
+                      <Download size={17} /> Cetak / PDF
+                    </button>
+                  </div>
                 </div>
                 {data.orders.filter((o: any) =>
                   (o.id + o.address + o.status)
@@ -2416,11 +2613,36 @@ export default function SampPick({
                                 disabled={busy}
                                 onClick={() => {
                                   setCourierActionOrderId(o.id);
+                                  setCourierActionKind("field");
+                                  setCourierFieldCond("Pelanggan tidak ada di lokasi");
+                                  setCourierReason("");
+                                }}
+                              >
+                                Kondisi Lapangan
+                              </button>
+                              <button
+                                type="button"
+                                className="button outline"
+                                disabled={busy}
+                                onClick={() => {
+                                  setCourierActionOrderId(o.id);
+                                  setCourierActionKind("chat");
+                                  setCourierReason("");
+                                }}
+                              >
+                                Chat
+                              </button>
+                              <button
+                                type="button"
+                                className="button outline"
+                                disabled={busy}
+                                onClick={() => {
+                                  setCourierActionOrderId(o.id);
                                   setCourierActionKind("fail");
                                   setCourierReason("");
                                 }}
                               >
-                                Batalkan
+                                Gagal Jemput
                               </button>
                             </>
                           )}
@@ -2446,6 +2668,19 @@ export default function SampPick({
                             </button>
                           )}
                         </div>
+                        {(o.events || []).some((e: any) => String(e.note || "").startsWith("[CHAT:")) && (
+                          <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid rgba(120,131,124,0.15)" }}>
+                            <small className="muted">Pesan terbaru:</small>
+                            {(o.events || [])
+                              .filter((e: any) => String(e.note || "").startsWith("[CHAT:"))
+                              .slice(-3)
+                              .map((e: any) => (
+                                <div key={e.id} className="small-text">
+                                  • {String(e.note).replace(/^\[CHAT:[^\]]+\]\s*/, "")}
+                                </div>
+                              ))}
+                          </div>
+                        )}
                         {courierActionOrderId === o.id && courierActionKind && (
                           <form
                             style={{
@@ -2457,8 +2692,8 @@ export default function SampPick({
                             }}
                             onSubmit={async (e) => {
                               e.preventDefault();
-                              if (courierReason.trim().length < 5) {
-                                toast("Isi alasan minimal 5 karakter.");
+                              if (courierActionKind !== "chat" && courierReason.trim().length < 5) {
+                                toast("Isi alasan/keterangan minimal 5 karakter.");
                                 return;
                               }
                               let ok = false;
@@ -2471,7 +2706,7 @@ export default function SampPick({
                                     proposedSlot: courierNewSlot,
                                     reason: courierReason.trim(),
                                   },
-                                  "Usulan ganti jadwal dikirim ke pelanggan & Admin.",
+                                  "Usulan ganti jadwal dikirim (menunggu ACC Owner/Pelanggan).",
                                 );
                               } else if (courierActionKind === "reassign") {
                                 ok = await action(
@@ -2480,7 +2715,27 @@ export default function SampPick({
                                     orderId: o.id,
                                     reason: courierReason.trim(),
                                   },
-                                  "Permintaan ganti kurir dikirim ke Admin.",
+                                  "Permintaan ganti kurir dikirim (menunggu ACC Owner).",
+                                );
+                              } else if (courierActionKind === "field") {
+                                ok = await action(
+                                  {
+                                    action: "reportFieldIssue",
+                                    orderId: o.id,
+                                    condition: courierFieldCond,
+                                    note: courierReason.trim(),
+                                  },
+                                  "Kondisi lapangan dilaporkan ke Owner & Pelanggan.",
+                                );
+                              } else if (courierActionKind === "chat") {
+                                ok = await action(
+                                  {
+                                    action: "sendOrderChat",
+                                    orderId: o.id,
+                                    target: courierChatTarget,
+                                    message: courierReason.trim(),
+                                  },
+                                  "Pesan terkirim.",
                                 );
                               } else {
                                 ok = await action(
@@ -2489,7 +2744,7 @@ export default function SampPick({
                                     orderId: o.id,
                                     reason: courierReason.trim(),
                                   },
-                                  "Penjemputan dibatalkan & dilaporkan.",
+                                  "Penjemputan ditandai gagal & dilaporkan.",
                                 );
                               }
                               if (ok) {
@@ -2501,11 +2756,51 @@ export default function SampPick({
                           >
                             <strong>
                               {courierActionKind === "reschedule"
-                                ? "Usulkan Ganti Jadwal"
+                                ? "Usulkan Ganti Jadwal (Menunggu ACC)"
                                 : courierActionKind === "reassign"
-                                  ? "Minta Penggantian Kurir"
-                                  : "Batalkan / Gagal Jemput"}
+                                  ? "Minta Penggantian Kurir (Menunggu ACC Owner)"
+                                  : courierActionKind === "field"
+                                    ? "Laporkan Kondisi Lapangan"
+                                    : courierActionKind === "chat"
+                                      ? "Kirim Chat"
+                                      : "Tandai Gagal Jemput"}
                             </strong>
+                            {courierActionKind === "field" && (
+                              <label className="field">
+                                Kondisi di lokasi
+                                <select
+                                  value={courierFieldCond}
+                                  onChange={(e) => setCourierFieldCond(e.target.value)}
+                                >
+                                  <option value="Pelanggan tidak ada di lokasi">
+                                    Pelanggan tidak ada di lokasi
+                                  </option>
+                                  <option value="Berat / jenis sampah tidak sesuai">
+                                    Berat / jenis sampah tidak sesuai
+                                  </option>
+                                  <option value="Akses lokasi tertutup / sulit dijangkau">
+                                    Akses lokasi tertutup / sulit dijangkau
+                                  </option>
+                                  <option value="Kendala lapangan lainnya">
+                                    Kendala lapangan lainnya
+                                  </option>
+                                </select>
+                              </label>
+                            )}
+                            {courierActionKind === "chat" && (
+                              <label className="field">
+                                Tujuan chat
+                                <select
+                                  value={courierChatTarget}
+                                  onChange={(e) =>
+                                    setCourierChatTarget(e.target.value as "customer" | "operator")
+                                  }
+                                >
+                                  <option value="customer">Pelanggan ({o.customer?.name})</option>
+                                  <option value="operator">Owner / Admin</option>
+                                </select>
+                              </label>
+                            )}
                             {courierActionKind === "reschedule" && (
                               <div className="two-fields">
                                 <label className="field">
@@ -2537,13 +2832,19 @@ export default function SampPick({
                               </div>
                             )}
                             <label className="field">
-                              Alasan (min. 5 karakter)
+                              {courierActionKind === "chat"
+                                ? "Pesan"
+                                : "Alasan / Keterangan (min. 5 karakter)"}
                               <textarea
                                 value={courierReason}
                                 onChange={(e) => setCourierReason(e.target.value)}
-                                minLength={5}
-                                maxLength={300}
-                                placeholder="Tuliskan alasan secara singkat..."
+                                minLength={courierActionKind === "chat" ? 1 : 5}
+                                maxLength={500}
+                                placeholder={
+                                  courierActionKind === "chat"
+                                    ? "Tulis pesan singkat..."
+                                    : "Tuliskan alasan atau kondisi secara singkat..."
+                                }
                                 required
                               />
                             </label>
@@ -2807,9 +3108,24 @@ export default function SampPick({
                       </form>
                       {data.tickets.map((t: any) => (
                         <div className="ticket" key={t.id}>
-                          <span className="tag">{t.status}</span>
+                          <span className={"tag " + (t.status === "Selesai" ? "green" : "")}>
+                            {t.status}
+                          </span>
                           <small> #{t.id.slice(0, 8)}</small>
                           <p>{t.message}</p>
+                          {t.adminReply && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                padding: "8px 10px",
+                                borderRadius: 10,
+                                background: "rgba(44, 115, 81, 0.08)",
+                                fontSize: "0.88rem",
+                              }}
+                            >
+                              <b>Balasan Admin:</b> {t.adminReply}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </section>

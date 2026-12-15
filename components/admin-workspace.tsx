@@ -1,6 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import {
   AlertTriangle,
   Archive,
@@ -10,8 +21,10 @@ import {
   ClipboardList,
   ExternalLink,
   HelpCircle,
+  KeyRound,
   Layers,
   MapPin,
+  MessageSquare,
   PackageCheck,
   RefreshCw,
   RotateCcw,
@@ -50,9 +63,28 @@ type AdminTab =
   | "summary"
   | "orders"
   | "couriers"
+  | "users"
   | "catalog"
   | "tickets"
   | "reports";
+
+function hasPendingCourierChange(o: any): boolean {
+  const evs: any[] = o?.events || [];
+  let lastReq = -1;
+  let lastResolved = -1;
+  evs.forEach((e, idx) => {
+    const note = String(e.note || "");
+    if (note.includes("[REQ_GANTI_KURIR]")) lastReq = idx;
+    if (note.includes("[ACC_GANTI_KURIR]") || note.includes("[TOLAK_GANTI_KURIR]")) {
+      lastResolved = idx;
+    }
+  });
+  return lastReq > lastResolved && !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status);
+}
+
+function hasPendingProposal(o: any): boolean {
+  return (o?.proposals || []).some((p: any) => p.status === "Menunggu");
+}
 
 export function AdminWorkspace({
   data,
@@ -72,6 +104,11 @@ export function AdminWorkspace({
   const [courierFilter, setCourierFilter] = useState("Semua");
   const [dateFilter, setDateFilter] = useState("");
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
+  const [detailCourierId, setDetailCourierId] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState("");
+  const [orderSegment, setOrderSegment] = useState<
+    "Semua" | "Belum ACC" | "ACC Tanpa Kurir" | "Sudah Ada Kurir" | "Permintaan Kurir" | "Selesai"
+  >("Semua");
   const [assignReason, setAssignReason] = useState("");
   const [assignCourierId, setAssignCourierId] = useState("");
   const [assignDate, setAssignDate] = useState("");
@@ -82,6 +119,11 @@ export function AdminWorkspace({
   const [pinNote, setPinNote] = useState("");
   const [failReason, setFailReason] = useState("");
   const [internalNote, setInternalNote] = useState("");
+  const [accCourierId, setAccCourierId] = useState("");
+  const [accReason, setAccReason] = useState("");
+  const [chatTarget, setChatTarget] = useState<"customer" | "courier">("customer");
+  const [chatMsg, setChatMsg] = useState("");
+  const [resetPwdInput, setResetPwdInput] = useState("");
   const [report, setReport] = useState<any>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [repFrom, setRepFrom] = useState("");
@@ -92,6 +134,7 @@ export function AdminWorkspace({
 
   const queue: any[] = data.operatorQueue || [];
   const couriers: any[] = data.couriers || [];
+  const operatorUsers: any[] = data.operatorUsers || [];
   const adminMaterials: any[] = data.adminMaterials || [];
   const tickets: any[] = data.operatorTickets || [];
 
@@ -119,18 +162,121 @@ export function AdminWorkspace({
     const pendingWeigh = queue.filter((o) =>
       ["Sampah diambil", "Penimbangan"].includes(o.status),
     );
+    const accNoCourier = queue.filter(
+      (o) =>
+        o.status !== "Diajukan" &&
+        !o.courierId &&
+        !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+    );
+    const withCourier = queue.filter(
+      (o) =>
+        Boolean(o.courierId) &&
+        !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+    );
+    const completed = queue.filter((o) => o.status === "Selesai");
+    const pendingRequests = queue.filter(
+      (o) => hasPendingCourierChange(o) || hasPendingProposal(o),
+    );
+    const serviceRevenue = completed.reduce((sum, o) => sum + (o.fee || 0), 0);
+    const totalWeight = Number(
+      completed.reduce((sum, o) => sum + (o.actualWeight || 0), 0).toFixed(1),
+    );
     return {
       newOrders: newOrders.length,
       todayPickups: todayPickups.length,
       unassigned: unassigned.length,
+      accNoCourier: accNoCourier.length,
+      withCourier: withCourier.length,
+      completedCount: completed.length,
+      pendingRequests: pendingRequests.length,
+      serviceRevenue,
+      totalWeight,
       openIssues: openIssues.length,
       pendingWeigh: pendingWeigh.length,
     };
   }, [queue, tickets, todayWib]);
 
+  const businessCharts = useMemo(() => {
+    const byDate = new Map<string, { label: string; pickups: number; kg: number }>();
+    const sorted = [...queue].sort((a, b) =>
+      String(a.date || "").localeCompare(String(b.date || "")),
+    );
+    for (const o of sorted) {
+      if (["Dibatalkan"].includes(o.status)) continue;
+      const d = o.officialDate || o.date || String(o.createdAt).slice(0, 10);
+      const cur = byDate.get(d) || { label: d.slice(5), pickups: 0, kg: 0 };
+      cur.pickups += 1;
+      cur.kg = Number((cur.kg + (o.actualWeight || 0)).toFixed(1));
+      byDate.set(d, cur);
+    }
+    const statusCounts = [
+      {
+        name: "Belum ACC",
+        total: queue.filter((o) => o.status === "Diajukan").length,
+      },
+      {
+        name: "ACC · Tanpa Kurir",
+        total: queue.filter(
+          (o) =>
+            o.status !== "Diajukan" &&
+            !o.courierId &&
+            !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+        ).length,
+      },
+      {
+        name: "Ada Kurir",
+        total: queue.filter(
+          (o) =>
+            Boolean(o.courierId) &&
+            !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
+        ).length,
+      },
+      {
+        name: "Selesai",
+        total: queue.filter((o) => o.status === "Selesai").length,
+      },
+      {
+        name: "Gagal/Batal",
+        total: queue.filter((o) => ["Dibatalkan", "Gagal jemput"].includes(o.status)).length,
+      },
+    ];
+    return {
+      trend: Array.from(byDate.values()).slice(-10),
+      statusCounts,
+    };
+  }, [queue]);
+
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return queue.filter((o) => {
+      if (orderSegment === "Belum ACC" && o.status !== "Diajukan") return false;
+      if (
+        orderSegment === "ACC Tanpa Kurir" &&
+        (o.status === "Diajukan" ||
+          o.courierId ||
+          ["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status))
+      ) {
+        return false;
+      }
+      if (
+        orderSegment === "Sudah Ada Kurir" &&
+        (!o.courierId || ["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status))
+      ) {
+        return false;
+      }
+      if (
+        orderSegment === "Permintaan Kurir" &&
+        !hasPendingCourierChange(o) &&
+        !hasPendingProposal(o)
+      ) {
+        return false;
+      }
+      if (
+        orderSegment === "Selesai" &&
+        !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)
+      ) {
+        return false;
+      }
       if (statusFilter === "Tanpa Kurir") {
         if (
           o.courierId ||
@@ -155,26 +301,37 @@ export function AdminWorkspace({
       }
       return true;
     });
-  }, [queue, search, statusFilter, zoneFilter, courierFilter, dateFilter]);
+  }, [queue, orderSegment, search, statusFilter, zoneFilter, courierFilter, dateFilter]);
 
   const detailOrder = useMemo(
     () => queue.find((o) => o.id === detailOrderId) || null,
     [queue, detailOrderId],
   );
+  const detailCourier = useMemo(
+    () => couriers.find((c) => c.id === detailCourierId) || null,
+    [couriers, detailCourierId],
+  );
+  const latestQueueRef = useRef({ queue, couriers });
+  latestQueueRef.current = { queue, couriers };
 
   useEffect(() => {
-    if (!detailOrder) return;
-    setAssignCourierId(detailOrder.courierId || couriers[0]?.id || "");
-    setAssignDate(detailOrder.officialDate || detailOrder.date);
-    setAssignSlot(detailOrder.officialSlot || detailOrder.slot);
+    if (!detailOrderId) return;
+    const found = latestQueueRef.current.queue.find((o) => o.id === detailOrderId);
+    if (!found) return;
+    setAssignCourierId(found.courierId || latestQueueRef.current.couriers[0]?.id || "");
+    setAssignDate(found.officialDate || found.date);
+    setAssignSlot(found.officialSlot || found.slot);
     setAssignReason("");
-    setProposalDate(detailOrder.date);
-    setProposalSlot(detailOrder.slot);
+    setProposalDate(found.date);
+    setProposalSlot(found.slot);
     setProposalReason("");
-    setPinNote(detailOrder.pinCorrectionNote || "");
+    setPinNote(found.pinCorrectionNote || "");
     setFailReason("");
-    setInternalNote(detailOrder.internalNotes || "");
-  }, [detailOrder, couriers]);
+    setInternalNote(found.internalNotes || "");
+    setAccCourierId("");
+    setAccReason("");
+    setChatMsg("");
+  }, [detailOrderId]);
 
   const loadReports = useCallback(async () => {
     setReportLoading(true);
@@ -211,9 +368,10 @@ export function AdminWorkspace({
       <div className="admin-subnav" role="tablist" aria-label="Menu ruang kerja Admin">
         {(
           [
-            ["summary", "Ringkasan Operasional", ClipboardList],
+            ["summary", "Ringkasan & Analisis", ClipboardList],
             ["orders", "Pesanan & Jadwal", Truck],
             ["couriers", "Tim Jemput", Users],
+            ["users", "Daftar Pengguna", UserCheck],
             ["catalog", "Katalog & Tarif", Layers],
             ["tickets", "Bantuan", HelpCircle],
             ["reports", "Laporan", BarChart3],
@@ -246,107 +404,135 @@ export function AdminWorkspace({
             <button
               type="button"
               className="panel admin-kpi-card"
-              onClick={() => openFilteredQueue("Diajukan")}
+              onClick={() => {
+                setOrderSegment("Belum ACC");
+                setTab("orders");
+              }}
             >
-              <span className="eyebrow">PENGAJUAN BARU</span>
+              <span className="eyebrow">BELUM ACC</span>
               <strong>{metrics.newOrders}</strong>
-              <small>Menunggu konfirmasi jadwal & kurir</small>
+              <small>Pesanan baru menunggu konfirmasi</small>
             </button>
             <button
               type="button"
               className="panel admin-kpi-card"
-              onClick={() => openFilteredQueue("Semua", todayWib)}
+              onClick={() => {
+                setOrderSegment("ACC Tanpa Kurir");
+                setTab("orders");
+              }}
             >
-              <span className="eyebrow">PENJEMPUTAN HARI INI</span>
-              <strong>{metrics.todayPickups}</strong>
-              <small>Jadwal aktif tanggal {todayWib}</small>
+              <span className="eyebrow">ACC · TANPA KURIR</span>
+              <strong>{metrics.accNoCourier}</strong>
+              <small>Sudah disetujui, belum pilih kurir</small>
             </button>
             <button
               type="button"
               className="panel admin-kpi-card"
-              onClick={() => openFilteredQueue("Tanpa Kurir")}
+              onClick={() => {
+                setOrderSegment("Sudah Ada Kurir");
+                setTab("orders");
+              }}
             >
-              <span className="eyebrow">TANPA KURIR</span>
-              <strong>{metrics.unassigned}</strong>
-              <small>Perlu penugasan petugas jemput</small>
+              <span className="eyebrow">SUDAH ADA KURIR</span>
+              <strong>{metrics.withCourier}</strong>
+              <small>Sedang diproses kurir di lapangan</small>
             </button>
             <button
               type="button"
               className="panel admin-kpi-card"
-              onClick={() => setTab("tickets")}
+              onClick={() => {
+                setOrderSegment("Permintaan Kurir");
+                setTab("orders");
+              }}
             >
-              <span className="eyebrow">KENDALA TERBUKA</span>
-              <strong>{metrics.openIssues}</strong>
-              <small>Tiket bantuan belum selesai</small>
+              <span className="eyebrow">PERMINTAAN KURIR/JADWAL</span>
+              <strong>{metrics.pendingRequests}</strong>
+              <small>Menunggu ACC ganti kurir atau jadwal</small>
             </button>
             <button
               type="button"
               className="panel admin-kpi-card"
-              onClick={() => openFilteredQueue("Timbang Tertunda")}
+              onClick={() => {
+                setOrderSegment("Selesai");
+                setTab("orders");
+              }}
             >
-              <span className="eyebrow">TIMBANG TERTUNDA</span>
-              <strong>{metrics.pendingWeigh}</strong>
-              <small>Menunggu pengesahan berat aktual</small>
+              <span className="eyebrow">SELESAI · OMZET LAYANAN</span>
+              <strong>{money(metrics.serviceRevenue)}</strong>
+              <small>
+                {metrics.completedCount} penjemputan · {metrics.totalWeight} kg
+              </small>
             </button>
           </div>
 
-          <section className="panel">
-            <div className="section-heading">
-              <div>
-                <h2>Prioritas Tindakan Berikutnya</h2>
-                <p>Pesanan aktif terbaru yang memerlukan tindak lanjut Admin.</p>
+          <div className="admin-two-col">
+            <section className="panel">
+              <div className="section-heading">
+                <div>
+                  <h2>Tren Jumlah Penjemputan &amp; Berat (kg)</h2>
+                  <p>Analisis volume penjemputan harian untuk keputusan kapasitas kurir.</p>
+                </div>
               </div>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => openFilteredQueue("Semua")}
-              >
-                Buka semua pesanan
-              </button>
-            </div>
-            {queue.filter((o) => !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status))
-              .length === 0 ? (
-              <div className="empty compact">
-                <CheckCircle2 size={28} />
-                <h3>Semua antrean operasional tertangani</h3>
-                <p>Belum ada pengajuan aktif saat ini.</p>
+              <div className="chart-box" style={{ height: 220 }}>
+                <ResponsiveContainer width="100%" height={210}>
+                  <AreaChart data={businessCharts.trend} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,131,124,0.18)" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
+                    <Tooltip />
+                    <Area type="monotone" dataKey="pickups" name="Jumlah Jemput" stroke="#2c7351" fill="#2c7351" fillOpacity={0.2} strokeWidth={2.5} />
+                    <Area type="monotone" dataKey="kg" name="Berat Aktual (kg)" stroke="#b3882a" fill="#b3882a" fillOpacity={0.12} strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
               </div>
-            ) : (
-              <div className="admin-priority-list">
-                {queue
-                  .filter((o) => !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status))
-                  .slice(0, 6)
-                  .map((o) => (
-                    <div key={o.id} className="admin-priority-row">
-                      <div>
-                        <b>
-                          SP-{o.id.slice(0, 8)} · {o.customer?.name || "Pelanggan"}
-                        </b>
-                        <small>
-                          {o.officialDate || o.date} ({o.officialSlot || o.slot}) · {o.zone} ·{" "}
-                          {o.courier ? `Kurir: ${o.courier.name}` : "Belum ada kurir"}
-                        </small>
-                      </div>
-                      <div className="admin-priority-actions">
-                        <span className="tag green">{o.status}</span>
-                        <button
-                          type="button"
-                          className="button outline"
-                          onClick={() => setDetailOrderId(o.id)}
-                        >
-                          Kelola
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+            </section>
+
+            <section className="panel">
+              <div className="section-heading">
+                <div>
+                  <h2>Distribusi Status Operasional</h2>
+                  <p>Perbandingan pesanan belum ACC, tanpa kurir, aktif, dan selesai.</p>
+                </div>
               </div>
-            )}
-          </section>
+              <div className="chart-box" style={{ height: 220 }}>
+                <ResponsiveContainer width="100%" height={210}>
+                  <BarChart data={businessCharts.statusCounts} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(120,131,124,0.18)" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: "#546250" }} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="total" name="Pesanan" fill="#2c7351" radius={[8, 8, 2, 2]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          </div>
         </div>
       )}
 
       {tab === "orders" && (
         <section className="panel">
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+            {(
+              [
+                ["Semua", "Semua"],
+                ["Belum ACC", `Belum ACC (${metrics.newOrders})`],
+                ["ACC Tanpa Kurir", `ACC · Tanpa Kurir (${metrics.accNoCourier})`],
+                ["Sudah Ada Kurir", `Sudah Ada Kurir (${metrics.withCourier})`],
+                ["Permintaan Kurir", `Permintaan ACC (${metrics.pendingRequests})`],
+                ["Selesai", `Selesai / Batal`],
+              ] as const
+            ).map(([seg, label]) => (
+              <button
+                key={seg}
+                type="button"
+                className={"button " + (orderSegment === seg ? "primary" : "outline")}
+                onClick={() => setOrderSegment(seg)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="admin-filters-bar">
             <label className="search" aria-label="Cari pesanan">
               <Search size={16} />
@@ -532,27 +718,39 @@ export function AdminWorkspace({
                         {c.zone} · {c.vehicle} · {c.phone} · Tugas aktif: {activeCount}
                       </small>
                     </div>
-                    <button
-                      type="button"
-                      className="button outline"
-                      disabled={busy}
-                      onClick={() =>
-                        action(
-                          {
-                            action: "upsertCourier",
-                            id: c.id,
-                            name: c.name,
-                            phone: c.phone,
-                            zone: c.zone,
-                            vehicle: c.vehicle,
-                            isActive: !c.isActive,
-                          },
-                          c.isActive ? "Kurir dinonaktifkan." : "Kurir diaktifkan.",
-                        )
-                      }
-                    >
-                      {c.isActive ? "Nonaktifkan" : "Aktifkan"}
-                    </button>
+                    <div className="row" style={{ gap: 8 }}>
+                      <button
+                        type="button"
+                        className="button outline"
+                        onClick={() => {
+                          setDetailCourierId(c.id);
+                          setResetPwdInput("");
+                        }}
+                      >
+                        Lihat Detail
+                      </button>
+                      <button
+                        type="button"
+                        className="button outline"
+                        disabled={busy}
+                        onClick={() =>
+                          action(
+                            {
+                              action: "upsertCourier",
+                              id: c.id,
+                              name: c.name,
+                              phone: c.phone,
+                              zone: c.zone,
+                              vehicle: c.vehicle,
+                              isActive: !c.isActive,
+                            },
+                            c.isActive ? "Kurir dinonaktifkan." : "Kurir diaktifkan.",
+                          )
+                        }
+                      >
+                        {c.isActive ? "Nonaktifkan" : "Aktifkan"}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -658,6 +856,82 @@ export function AdminWorkspace({
             </form>
           </section>
         </div>
+      )}
+
+      {tab === "users" && (
+        <section className="panel">
+          <div className="section-heading">
+            <div>
+              <h2>Daftar Pengguna (Pelanggan)</h2>
+              <p>
+                Total {operatorUsers.length} akun terdaftar ·{" "}
+                {operatorUsers.filter((u) => u.totalOrders > 0).length} pengguna aktif memesan.
+              </p>
+            </div>
+          </div>
+          <div className="admin-filters-bar" style={{ marginBottom: 14 }}>
+            <label className="search" aria-label="Cari pengguna">
+              <Search size={16} />
+              <input
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Cari nama, email, atau nomor HP pelanggan…"
+              />
+            </label>
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Nama &amp; Email</th>
+                  <th>Kontak</th>
+                  <th>Kuis Pilah</th>
+                  <th>Total Jemput</th>
+                  <th>Berat Terkumpul</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {operatorUsers
+                  .filter((u) => {
+                    const q = userSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (u.name || "").toLowerCase().includes(q) ||
+                      (u.email || "").toLowerCase().includes(q) ||
+                      (u.phone || "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <b>{u.name || "Tanpa Nama"}</b>
+                        <div className="small-text">{u.email}</div>
+                      </td>
+                      <td>
+                        <div>{u.phone || "-"}</div>
+                        <small className="muted">{u.address || "-"}</small>
+                      </td>
+                      <td>
+                        <span className={"tag " + (u.quizPassed ? "green" : "")}>
+                          {u.quizPassed ? "Lulus" : "Belum"}
+                        </span>
+                      </td>
+                      <td>
+                        <b>{u.totalOrders}</b> ({u.completedOrders} selesai)
+                      </td>
+                      <td>{u.totalWeight} kg</td>
+                      <td>
+                        <span className={"tag " + (u.totalOrders > 0 ? "green" : "")}>
+                          {u.totalOrders > 0 ? "Aktif" : "Terdaftar"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {tab === "catalog" && (
@@ -1165,6 +1439,9 @@ export function AdminWorkspace({
                   >
                     <label className="field">
                       Minta Koreksi Pin / Patokan
+                      <small className="muted" style={{ display: "block", marginBottom: 4 }}>
+                        Kirim notifikasi ke pelanggan jika titik peta/patokan rumah kurang akurat.
+                      </small>
                       <input
                         value={pinNote}
                         onChange={(e) => setPinNote(e.target.value)}
@@ -1193,6 +1470,9 @@ export function AdminWorkspace({
                   >
                     <label className="field">
                       Catat Gagal Jemput
+                      <small className="muted" style={{ display: "block", marginBottom: 4 }}>
+                        Gunakan jika penjemputan tidak dapat dilakukan (mis. pelanggan tidak ada di rumah).
+                      </small>
                       <input
                         value={failReason}
                         onChange={(e) => setFailReason(e.target.value)}
@@ -1208,6 +1488,212 @@ export function AdminWorkspace({
                 </div>
               </div>
             )}
+
+            {hasPendingCourierChange(detailOrder) && (
+              <div
+                className="panel"
+                style={{
+                  padding: 14,
+                  marginTop: 14,
+                  border: "1px solid rgba(179, 136, 42, 0.45)",
+                  background: "rgba(179, 136, 42, 0.08)",
+                }}
+              >
+                <h3>Permintaan Ganti Kurir (Menunggu ACC Owner)</h3>
+                <p className="small-text" style={{ margin: "6px 0 10px" }}>
+                  {(detailOrder.events || [])
+                    .filter((e: any) => String(e.note || "").includes("[REQ_GANTI_KURIR]"))
+                    .slice(-1)[0]?.note || "Kurir meminta penggantian tugas."}
+                </p>
+                <div className="two-fields">
+                  <label className="field">
+                    Pilih Kurir Pengganti (opsional)
+                    <select
+                      value={accCourierId}
+                      onChange={(e) => setAccCourierId(e.target.value)}
+                    >
+                      <option value="">-- Lepas ke Antrean Admin --</option>
+                      {couriers
+                        .filter((c) => c.isActive && c.id !== detailOrder.courierId)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.zone})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    Catatan ACC / Penolakan
+                    <input
+                      value={accReason}
+                      onChange={(e) => setAccReason(e.target.value)}
+                      placeholder="Contoh: Disetujui, dialihkan ke kurir zona lain"
+                    />
+                  </label>
+                </div>
+                <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={busy}
+                    onClick={() =>
+                      action(
+                        {
+                          action: "respondCourierChange",
+                          orderId: detailOrder.id,
+                          decision: "Diterima",
+                          newCourierId: accCourierId,
+                          reason: accReason,
+                        },
+                        "Permintaan ganti kurir di-ACC.",
+                      )
+                    }
+                  >
+                    ACC Ganti Kurir
+                  </button>
+                  <button
+                    type="button"
+                    className="button danger"
+                    disabled={busy}
+                    onClick={() =>
+                      action(
+                        {
+                          action: "respondCourierChange",
+                          orderId: detailOrder.id,
+                          decision: "Ditolak",
+                          reason: accReason,
+                        },
+                        "Permintaan ganti kurir ditolak.",
+                      )
+                    }
+                  >
+                    Tolak
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {hasPendingProposal(detailOrder) && (
+              <div
+                className="panel"
+                style={{
+                  padding: 14,
+                  marginTop: 14,
+                  border: "1px solid rgba(44, 115, 81, 0.35)",
+                  background: "rgba(44, 115, 81, 0.06)",
+                }}
+              >
+                <h3>Usulan Perubahan Jadwal (Menunggu ACC)</h3>
+                {(detailOrder.proposals || [])
+                  .filter((p: any) => p.status === "Menunggu")
+                  .map((p: any) => (
+                    <div key={p.id} style={{ marginTop: 8 }}>
+                      <p className="small-text">
+                        Jadwal usulan: <b>{p.proposedDate} ({p.proposedSlot})</b> · Alasan: {p.reason}
+                      </p>
+                      <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="button primary"
+                          disabled={busy}
+                          onClick={() =>
+                            action(
+                              {
+                                action: "respondProposal",
+                                proposalId: p.id,
+                                decision: "Diterima",
+                              },
+                              "Perubahan jadwal di-ACC & diinfokan ke Pelanggan serta Kurir.",
+                            )
+                          }
+                        >
+                          ACC Perubahan Jadwal
+                        </button>
+                        <button
+                          type="button"
+                          className="button danger"
+                          disabled={busy}
+                          onClick={() =>
+                            action(
+                              {
+                                action: "respondProposal",
+                                proposalId: p.id,
+                                decision: "Ditolak",
+                              },
+                              "Usulan jadwal ditolak.",
+                            )
+                          }
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <div className="panel" style={{ padding: 14, marginTop: 14 }}>
+              <h3>
+                <MessageSquare size={15} style={{ display: "inline", marginRight: 6 }} />
+                Chat Pesanan (Owner ↔ Pelanggan / Kurir)
+              </h3>
+              <div className="transactions" style={{ marginTop: 8, maxHeight: 180, overflowY: "auto" }}>
+                {(detailOrder.events || [])
+                  .filter((e: any) => String(e.note || "").startsWith("[CHAT:"))
+                  .map((e: any) => (
+                    <div className="transaction" key={e.id}>
+                      <div>
+                        <b>{String(e.note).replace(/^\[CHAT:[^\]]+\]\s*/, "")}</b>
+                        <small>{shortDate(e.createdAt)}</small>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+              <form
+                style={{ marginTop: 10, display: "grid", gap: 8 }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!chatMsg.trim()) return;
+                  const ok = await action(
+                    {
+                      action: "sendOrderChat",
+                      orderId: detailOrder.id,
+                      target: chatTarget,
+                      message: chatMsg.trim(),
+                    },
+                    "Pesan terkirim.",
+                  );
+                  if (ok) setChatMsg("");
+                }}
+              >
+                <div className="two-fields">
+                  <label className="field">
+                    Kirim ke
+                    <select
+                      value={chatTarget}
+                      onChange={(e) => setChatTarget(e.target.value as "customer" | "courier")}
+                    >
+                      <option value="customer">Pelanggan ({detailOrder.customer?.name})</option>
+                      {detailOrder.courierId && (
+                        <option value="courier">Kurir ({detailOrder.courier?.name})</option>
+                      )}
+                    </select>
+                  </label>
+                  <label className="field">
+                    Pesan
+                    <input
+                      value={chatMsg}
+                      onChange={(e) => setChatMsg(e.target.value)}
+                      placeholder="Tulis pesan untuk pelanggan atau kurir…"
+                      required
+                    />
+                  </label>
+                </div>
+                <button className="button primary" disabled={busy}>
+                  <Send size={14} /> Kirim Pesan
+                </button>
+              </form>
+            </div>
 
             <div className="panel" style={{ padding: 14, marginTop: 14 }}>
               <h3>Catatan Internal (Hanya Admin)</h3>
@@ -1234,6 +1720,118 @@ export function AdminWorkspace({
                   Simpan Catatan Internal
                 </button>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {detailCourier && (
+        <div className="modal-backdrop" onClick={() => setDetailCourierId(null)}>
+          <div className="panel admin-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ marginBottom: 10 }}>
+              <div>
+                <span className="tag green">
+                  {detailCourier.isActive ? "KURIR AKTIF" : "NONAKTIF"}
+                </span>
+                <h2 style={{ marginTop: 6 }}>{detailCourier.name}</h2>
+              </div>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() => setDetailCourierId(null)}
+                aria-label="Tutup detail kurir"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="muted">
+              Email Login: <b>{detailCourier.email || "Belum terhubung"}</b>
+            </p>
+            <p className="muted">
+              HP: <b>{detailCourier.phone}</b> · Zona: <b>{detailCourier.zone}</b> · Kendaraan:{" "}
+              <b>{detailCourier.vehicle}</b>
+            </p>
+
+            {data.resetCourierAccount?.courierId === detailCourier.id && (
+              <div
+                className="review-box"
+                style={{
+                  marginTop: 12,
+                  background: "rgba(44, 115, 81, 0.1)",
+                  border: "1px solid rgba(44, 115, 81, 0.35)",
+                }}
+              >
+                <span className="tag green">PASSWORD BARU KURIR</span>
+                <p style={{ marginTop: 6 }}>
+                  Email: <b>{data.resetCourierAccount.email}</b>
+                </p>
+                <p>
+                  Password Baru: <b>{data.resetCourierAccount.password}</b>
+                </p>
+              </div>
+            )}
+
+            <form
+              className="panel"
+              style={{ padding: 14, marginTop: 14 }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await action(
+                  {
+                    action: "resetCourierPassword",
+                    courierId: detailCourier.id,
+                    newPassword: resetPwdInput,
+                  },
+                  "Password login kurir berhasil direset.",
+                );
+                if (ok) setResetPwdInput("");
+              }}
+            >
+              <h3>
+                <KeyRound size={15} style={{ display: "inline", marginRight: 6 }} />
+                Reset / Lihat Password Baru Kurir
+              </h3>
+              <small className="muted" style={{ display: "block", marginBottom: 8 }}>
+                Password lama terenkripsi satu arah. Reset untuk membuat password baru yang bisa diberikan ke kurir.
+              </small>
+              <div className="two-fields">
+                <input
+                  value={resetPwdInput}
+                  onChange={(e) => setResetPwdInput(e.target.value)}
+                  minLength={6}
+                  placeholder="Kosongkan untuk buat otomatis"
+                />
+                <button className="button primary" disabled={busy}>
+                  Reset Password
+                </button>
+              </div>
+            </form>
+
+            <div className="panel" style={{ padding: 14, marginTop: 14 }}>
+              <h3>Riwayat &amp; Tugas Penjemputan Kurir</h3>
+              {queue.filter((o) => o.courierId === detailCourier.id).length === 0 ? (
+                <p className="muted" style={{ marginTop: 6 }}>
+                  Belum ada riwayat penjemputan untuk kurir ini.
+                </p>
+              ) : (
+                <div className="transactions" style={{ marginTop: 8, maxHeight: 220, overflowY: "auto" }}>
+                  {queue
+                    .filter((o) => o.courierId === detailCourier.id)
+                    .map((o) => (
+                      <div className="transaction" key={o.id}>
+                        <div>
+                          <b>
+                            SP-{o.id.slice(0, 8)} · {o.status}
+                          </b>
+                          <small>
+                            {o.officialDate || o.date} ({o.officialSlot || o.slot}) · {o.address}
+                          </small>
+                        </div>
+                        <span className="tag">{o.customer?.name}</span>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
