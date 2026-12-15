@@ -26,6 +26,31 @@ export const dynamic = "force-dynamic";
 const json = (v: unknown, status = 200) =>
   Response.json(v, { status, headers: { "Cache-Control": "no-store" } });
 
+const money = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+
+function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+async function getActiveCourierForUser(db: ReturnType<typeof getDb>, userId: string) {
+  const [c] = await db
+    .select()
+    .from(couriers)
+    .where(eq(couriers.userId, userId))
+    .limit(1);
+  return c || null;
+}
+
 type Context = {
   auth: AuthUser;
   db: ReturnType<typeof getDb>;
@@ -319,12 +344,38 @@ async function snapshot(c: Context) {
         })
       : [];
 
+  const todayWib = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+
+  const completedCourierTasks = courierTasks.filter((o) => o.status === "Selesai");
+  const todayCompletedTasks = completedCourierTasks.filter(
+    (o) => (o.officialDate || o.date) === todayWib,
+  );
+  const courierStats =
+    user.role === "courier"
+      ? {
+          todayEarnings: todayCompletedTasks.reduce(
+            (sum, o) => sum + (o.courierFee ?? 6000),
+            0,
+          ),
+          totalEarnings: completedCourierTasks.reduce(
+            (sum, o) => sum + (o.courierFee ?? 6000),
+            0,
+          ),
+          todayCompleted: todayCompletedTasks.length,
+          totalCompleted: completedCourierTasks.length,
+        }
+      : null;
+
   return {
     operatorQueue,
     operatorTickets,
     couriers: user.role === "operator" ? allCouriers : [],
     operatorUsers,
     adminMaterials,
+    courierProfile: myCourier,
+    courierStats,
     courierTasks,
     user,
     orders: hydrated,
@@ -490,6 +541,7 @@ export async function POST(req: Request) {
             lng: p.lng,
             accuracy: p.accuracy,
             fee: p.service === "Reguler" ? 15000 : 12000,
+            courierFee: p.service === "Reguler" ? 8000 : 6000,
           })
           .returning({ id: orders.id });
 
@@ -815,13 +867,18 @@ export async function POST(req: Request) {
       }
 
       if (auth.role === "courier") {
-        const [myCourier] = await db
-          .select({ id: couriers.id })
-          .from(couriers)
-          .where(eq(couriers.userId, auth.id))
-          .limit(1);
+        const myCourier = await getActiveCourierForUser(db, auth.id);
         if (!myCourier || o.courierId !== myCourier.id) {
           return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+        }
+        if (!myCourier.isActive) {
+          return json(
+            {
+              error:
+                "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+            },
+            403,
+          );
         }
       }
 
@@ -1112,13 +1169,18 @@ export async function POST(req: Request) {
       }
 
       if (auth.role === "courier") {
-        const [myCourier] = await db
-          .select({ id: couriers.id })
-          .from(couriers)
-          .where(eq(couriers.userId, auth.id))
-          .limit(1);
+        const myCourier = await getActiveCourierForUser(db, auth.id);
         if (!myCourier || o.courierId !== myCourier.id) {
           return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+        }
+        if (!myCourier.isActive) {
+          return json(
+            {
+              error:
+                "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+            },
+            403,
+          );
         }
       }
 
@@ -1171,13 +1233,18 @@ export async function POST(req: Request) {
         })
         .parse(b);
 
-      const [myCourier] = await db
-        .select()
-        .from(couriers)
-        .where(eq(couriers.userId, auth.id))
-        .limit(1);
+      const myCourier = await getActiveCourierForUser(db, auth.id);
       if (!myCourier) {
         return json({ error: "Profil kurir belum ditautkan." }, 404);
+      }
+      if (!myCourier.isActive) {
+        return json(
+          {
+            error:
+              "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+          },
+          403,
+        );
       }
 
       const [o] = await db
@@ -1333,12 +1400,17 @@ export async function POST(req: Request) {
         })
         .parse(b);
 
-      const [myCourier] = await db
-        .select()
-        .from(couriers)
-        .where(eq(couriers.userId, auth.id))
-        .limit(1);
+      const myCourier = await getActiveCourierForUser(db, auth.id);
       if (!myCourier) return json({ error: "Profil kurir belum ditautkan." }, 404);
+      if (!myCourier.isActive) {
+        return json(
+          {
+            error:
+              "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+          },
+          403,
+        );
+      }
 
       const [o] = await db
         .select()
@@ -1536,13 +1608,18 @@ export async function POST(req: Request) {
       if (auth.role !== "courier") {
         return json({ error: "Akses khusus Kurir." }, 403);
       }
-      const [myCourier] = await db
-        .select()
-        .from(couriers)
-        .where(eq(couriers.userId, auth.id))
-        .limit(1);
+      const myCourier = await getActiveCourierForUser(db, auth.id);
       if (!myCourier)
         return json({ error: "Profil kurir belum ditautkan." }, 404);
+      if (!myCourier.isActive && b.action === "updateCourierLocation") {
+        return json(
+          {
+            error:
+              "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat menerima atau memproses penjemputan baru.",
+          },
+          403,
+        );
+      }
 
       if (b.action === "stopCourierLocation") {
         await db
@@ -1554,6 +1631,7 @@ export async function POST(req: Request) {
           .object({
             lat: z.number().min(-90).max(90),
             lng: z.number().min(-180).max(180),
+            orderId: z.string().uuid().optional(),
           })
           .parse(b);
         await db
@@ -1565,10 +1643,59 @@ export async function POST(req: Request) {
             lastLocationAt: new Date(),
           })
           .where(eq(couriers.id, myCourier.id));
+
+        const activeEnRoute = await db
+          .select()
+          .from(orders)
+          .where(
+            and(
+              eq(orders.courierId, myCourier.id),
+              eq(orders.status, "Menuju lokasi"),
+              isNull(orders.deletedAt),
+            ),
+          );
+
+        for (const o of activeEnRoute) {
+          if (p.orderId && o.id !== p.orderId) continue;
+          const dist = distanceMeters(p.lat, p.lng, o.lat, o.lng);
+          if (dist <= 50) {
+            await db.transaction(async (tx) => {
+              await tx
+                .update(orders)
+                .set({ status: "Sampah diambil" })
+                .where(eq(orders.id, o.id));
+              await tx.insert(events).values({
+                orderId: o.id,
+                status: "Sampah diambil",
+                actorId: auth.id,
+                note: `Kurir tiba di lokasi (${Math.round(dist)} m dari titik pin)`,
+              });
+              await tx.insert(notifications).values({
+                userId: o.userId,
+                orderId: o.id,
+                sender: "driver",
+                title: "Kurir telah tiba di lokasi",
+                message: `${myCourier.name} sudah tiba di titik penjemputan SP-${o.id.slice(0, 8)} dan siap mengambil sampah.`,
+              });
+            });
+          }
+        }
       }
     } else if (b.action === "reorderStops") {
       if (auth.role !== "operator" && auth.role !== "courier") {
         return json({ error: "Akses khusus petugas." }, 403);
+      }
+      if (auth.role === "courier") {
+        const mc = await getActiveCourierForUser(db, auth.id);
+        if (!mc || !mc.isActive) {
+          return json(
+            {
+              error:
+                "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+            },
+            403,
+          );
+        }
       }
       const p = z
         .object({
@@ -1617,7 +1744,7 @@ export async function POST(req: Request) {
         })
         .parse(b);
       if (p.id) {
-        await db
+        const [updatedCourier] = await db
           .update(couriers)
           .set({
             name: p.name,
@@ -1626,7 +1753,20 @@ export async function POST(req: Request) {
             vehicle: p.vehicle,
             isActive: p.isActive,
           })
-          .where(eq(couriers.id, p.id));
+          .where(eq(couriers.id, p.id))
+          .returning();
+        if (updatedCourier?.userId) {
+          await db.insert(notifications).values({
+            userId: updatedCourier.userId,
+            sender: "sistem",
+            title: p.isActive
+              ? "Akun Kurir Diaktifkan Kembali"
+              : "Akun Kurir Dinonaktifkan oleh Admin",
+            message: p.isActive
+              ? "Admin mengaktifkan kembali akun kurir Anda. Anda dapat menerima penjemputan."
+              : "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat menerima atau memproses penjemputan baru.",
+          });
+        }
       } else {
         const slug =
           p.name
@@ -1732,9 +1872,353 @@ export async function POST(req: Request) {
           isActive: isRestore,
         })
         .where(eq(wasteMaterials.id, id));
+    } else if (b.action === "submitWeighing") {
+      if (auth.role !== "courier") {
+        return json({ error: "Akses khusus Kurir." }, 403);
+      }
+      const mc = await getActiveCourierForUser(db, auth.id);
+      if (!mc || !mc.isActive) {
+        return json(
+          {
+            error:
+              "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+          },
+          403,
+        );
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          items: z
+            .array(
+              z.object({
+                materialId: z.string().min(1),
+                weight: z.number().min(0).max(100),
+              }),
+            )
+            .min(1)
+            .max(6),
+        })
+        .parse(b);
+
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
+        .limit(1);
+      if (!o || o.courierId !== mc.id) {
+        return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+      }
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      const quoted = await db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, o.id));
+      const total = p.items.reduce(
+        (a, i) => {
+          const q = quoted.find((item) => item.materialId === i.materialId);
+          if (!q) return a;
+          return {
+            weight: a.weight + i.weight,
+            cash: a.cash + i.weight * q.priceSnapshot,
+            points: a.points + Math.floor(i.weight * q.pointsSnapshot),
+          };
+        },
+        { weight: 0, cash: 0, points: 0 },
+      );
+      const proposedCash =
+        total.weight > 0 ? Math.max(0, Math.round(total.cash) - o.fee) : 0;
+
+      await db.transaction(async (tx) => {
+        for (const item of p.items) {
+          await tx
+            .update(orderItems)
+            .set({ actualWeight: item.weight })
+            .where(
+              and(
+                eq(orderItems.orderId, o.id),
+                eq(orderItems.materialId, item.materialId),
+              ),
+            );
+        }
+        await tx
+          .update(orders)
+          .set({
+            status: "Penimbangan",
+            weighingStatus: "submitted",
+            proposedWeight: Number(total.weight.toFixed(2)),
+            proposedCash,
+            proposedPoints: total.points,
+          })
+          .where(eq(orders.id, o.id));
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: "Penimbangan",
+          actorId: auth.id,
+          note: `Kurir ${mc.name} mengirim hasil timbang ulang: ${total.weight.toFixed(1)} kg (est. ${money(proposedCash)})`,
+        });
+        const ops = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.role, "operator"));
+        for (const op of ops) {
+          await tx.insert(notifications).values({
+            userId: op.id,
+            orderId: o.id,
+            sender: "driver",
+            title: "Hasil Timbangan Ulang Masuk",
+            message: `SP-${o.id.slice(0, 8)}: ${total.weight.toFixed(1)} kg oleh ${mc.name}. Menunggu verifikasi Admin.`,
+          });
+        }
+      });
+    } else if (b.action === "verifyWeighing") {
+      if (auth.role !== "operator") {
+        return json({ error: "Akses khusus Admin." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          items: z
+            .array(
+              z.object({
+                materialId: z.string().min(1),
+                weight: z.number().min(0).max(100),
+              }),
+            )
+            .min(1)
+            .max(6),
+        })
+        .parse(b);
+
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
+        .limit(1);
+      if (!o) throw Error("Pesanan tidak ditemukan.");
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      const quoted = await db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, o.id));
+
+      const estTotalWeight = quoted.reduce((s, q) => s + q.estimatedWeight, 0);
+      const total = p.items.reduce(
+        (a, i) => {
+          const q = quoted.find((item) => item.materialId === i.materialId)!;
+          return {
+            weight: a.weight + i.weight,
+            cash: a.cash + i.weight * q.priceSnapshot,
+            points: a.points + Math.floor(i.weight * q.pointsSnapshot),
+          };
+        },
+        { weight: 0, cash: 0, points: 0 },
+      );
+      const newCash =
+        total.weight > 0 ? Math.max(0, Math.round(total.cash) - o.fee) : 0;
+      const isDifferent = Math.abs(total.weight - estTotalWeight) > 0.01;
+
+      await db.transaction(async (tx) => {
+        for (const item of p.items) {
+          await tx
+            .update(orderItems)
+            .set({ actualWeight: item.weight })
+            .where(
+              and(
+                eq(orderItems.orderId, o.id),
+                eq(orderItems.materialId, item.materialId),
+              ),
+            );
+        }
+
+        if (isDifferent) {
+          await tx
+            .update(orders)
+            .set({
+              status: "Penimbangan",
+              weighingStatus: "pending_customer",
+              proposedWeight: Number(total.weight.toFixed(2)),
+              proposedCash: newCash,
+              proposedPoints: total.points,
+            })
+            .where(eq(orders.id, o.id));
+          await tx.insert(events).values({
+            orderId: o.id,
+            status: "Penimbangan",
+            actorId: auth.id,
+            note: `Admin memverifikasi berat aktual ${total.weight.toFixed(1)} kg (awal ${estTotalWeight.toFixed(1)} kg). Menunggu konfirmasi harga Pelanggan.`,
+          });
+          await tx.insert(notifications).values({
+            userId: o.userId,
+            orderId: o.id,
+            sender: "sistem",
+            title: "Konfirmasi Perubahan Harga Timbangan",
+            message: `Berat aktual SP-${o.id.slice(0, 8)} adalah ${total.weight.toFixed(1)} kg (estimasi awal ${estTotalWeight.toFixed(1)} kg). Nilai baru: ${money(newCash)}. Mohon konfirmasi.`,
+          });
+        } else {
+          await tx
+            .update(orders)
+            .set({
+              status: "Selesai",
+              weighingStatus: "verified",
+              actualWeight: Number(total.weight.toFixed(2)),
+              actualCash: newCash,
+              actualPoints: total.points,
+              proposedWeight: Number(total.weight.toFixed(2)),
+              proposedCash: newCash,
+              proposedPoints: total.points,
+            })
+            .where(eq(orders.id, o.id));
+
+          await tx
+            .insert(ledger)
+            .values({
+              userId: o.userId,
+              reference: `order:${o.id}`,
+              title: `Penjemputan selesai · ${total.weight.toFixed(1)} kg`,
+              points: total.points,
+              cash: newCash,
+            })
+            .onConflictDoNothing({ target: ledger.reference });
+
+          await tx.insert(events).values({
+            orderId: o.id,
+            status: "Selesai",
+            actorId: auth.id,
+            note: `Berat sesuai estimasi (${total.weight.toFixed(1)} kg). Pesanan selesai & SampWallet dikreditkan.`,
+          });
+          await tx.insert(notifications).values({
+            userId: o.userId,
+            orderId: o.id,
+            sender: "sistem",
+            title: "Penjemputan selesai & saldo dikreditkan",
+            message: `SP-${o.id.slice(0, 8)} selesai (${total.weight.toFixed(1)} kg). ${money(newCash)} & +${total.points} poin masuk SampWallet.`,
+          });
+          if (o.courierId) {
+            const [cRow] = await tx
+              .select({ userId: couriers.userId })
+              .from(couriers)
+              .where(eq(couriers.id, o.courierId))
+              .limit(1);
+            if (cRow?.userId) {
+              await tx.insert(notifications).values({
+                userId: cRow.userId,
+                orderId: o.id,
+                sender: "sistem",
+                title: "Penjemputan selesai · Upah Kurir dicatat",
+                message: `SP-${o.id.slice(0, 8)} selesai! Biaya kurir ${money(o.courierFee ?? 6000)} ditambahkan ke pendapatan Anda.`,
+              });
+            }
+          }
+        }
+      });
+    } else if (b.action === "confirmNewPrice") {
+      const orderId = z.string().uuid().parse(b.orderId);
+      await db.transaction(async (tx) => {
+        const [o] = await tx
+          .select()
+          .from(orders)
+          .where(and(eq(orders.id, orderId), eq(orders.userId, auth.id)))
+          .limit(1);
+        if (!o) throw Error("Pesanan tidak ditemukan.");
+        if (o.weighingStatus !== "pending_customer") {
+          throw Error("Pesanan tidak sedang menunggu konfirmasi harga.");
+        }
+
+        const updated = await tx
+          .update(orders)
+          .set({
+            status: "Selesai",
+            weighingStatus: "verified",
+            actualWeight: o.proposedWeight,
+            actualCash: o.proposedCash,
+            actualPoints: o.proposedPoints,
+          })
+          .where(and(eq(orders.id, o.id), eq(orders.weighingStatus, "pending_customer")))
+          .returning({ id: orders.id });
+
+        if (updated.length === 0) {
+          throw Error("Konfirmasi harga sudah diproses.");
+        }
+
+        await tx
+          .insert(ledger)
+          .values({
+            userId: o.userId,
+            reference: `order:${o.id}`,
+            title: `Penjemputan selesai · ${o.proposedWeight.toFixed(1)} kg`,
+            points: o.proposedPoints,
+            cash: o.proposedCash,
+          })
+          .onConflictDoNothing({ target: ledger.reference });
+
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: "Selesai",
+          actorId: auth.id,
+          note: `Pelanggan menyetujui harga baru (${money(o.proposedCash)} / ${o.proposedWeight.toFixed(1)} kg). SampWallet dikreditkan.`,
+        });
+
+        await tx.insert(notifications).values({
+          userId: o.userId,
+          orderId: o.id,
+          sender: "sistem",
+          title: "Harga baru disetujui · SampWallet dikreditkan",
+          message: `SP-${o.id.slice(0, 8)} selesai! ${money(o.proposedCash)} & +${o.proposedPoints} SampPoints masuk ke SampWallet.`,
+        });
+
+        if (o.courierId) {
+          const [cRow] = await tx
+            .select({ userId: couriers.userId })
+            .from(couriers)
+            .where(eq(couriers.id, o.courierId))
+            .limit(1);
+          if (cRow?.userId) {
+            await tx.insert(notifications).values({
+              userId: cRow.userId,
+              orderId: o.id,
+              sender: "sistem",
+              title: "Pelanggan setuju harga baru · Upah dicatat",
+              message: `SP-${o.id.slice(0, 8)} selesai! Biaya kurir ${money(o.courierFee ?? 6000)} ditambahkan ke pendapatan Anda.`,
+            });
+          }
+        }
+
+        const ops = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.role, "operator"));
+        for (const op of ops) {
+          await tx.insert(notifications).values({
+            userId: op.id,
+            orderId: o.id,
+            sender: "sistem",
+            title: "Pelanggan menyetujui harga timbangan",
+            message: `SP-${o.id.slice(0, 8)} selesai dengan nilai akhir ${money(o.proposedCash)}.`,
+          });
+        }
+      });
     } else if (b.action === "operate") {
       if (auth.role !== "operator" && auth.role !== "courier") {
         return json({ error: "Akses khusus petugas." }, 403);
+      }
+      if (auth.role === "courier") {
+        const mc = await getActiveCourierForUser(db, auth.id);
+        if (!mc || !mc.isActive) {
+          return json(
+            {
+              error:
+                "Akun Kurir Dinonaktifkan oleh Admin — Anda tidak dapat memproses penjemputan.",
+            },
+            403,
+          );
+        }
       }
       const orderId = z.string().uuid().parse(b.orderId);
       const [o] = await db

@@ -25,6 +25,14 @@ const AdminWorkspace = dynamic(
   () => import("@/components/admin-workspace").then((m) => m.AdminWorkspace),
   { ssr: false },
 );
+const CourierWorkspace = dynamic(
+  () => import("@/components/courier-workspace").then((m) => m.CourierWorkspace),
+  { ssr: false },
+);
+const RoleChatPanel = dynamic(
+  () => import("@/components/role-chat-panel").then((m) => m.RoleChatPanel),
+  { ssr: false },
+);
 import { useEffect, useState, useRef } from "react";
 import {
   LayoutDashboard,
@@ -60,6 +68,7 @@ import {
   Send,
   Smartphone,
   Users,
+  MessageSquare,
 } from "lucide-react";
 import {
   materials,
@@ -90,6 +99,7 @@ const nav = [
   ["missions", "Misi lingkungan", Target],
   ["wallet", "SampWallet", Wallet],
   ["history", "Riwayat", History],
+  ["chat", "Chat / Pesan", MessageSquare],
   ["education", "Panduan & bantuan", BookOpen],
   ["team", "Profil Tim", Users],
 ] as const;
@@ -362,7 +372,7 @@ export default function SampPick({
           .then((d) => {
             if (d && !d.error && d.user) setData(d);
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     };
     const timer = setInterval(syncLatest, 3000);
@@ -1436,11 +1446,11 @@ export default function SampPick({
                       <b>{calc.weight.toLocaleString("id-ID")} kg</b>
                     </div>
                     <div className="summary-row">
-                      <span>Biaya layanan</span>
+                      <span>Biaya Layanan Penjemputan</span>
                       <b>{money(fee)}</b>
                     </div>
                     <div className="summary-row">
-                      <span>Potensi hasil bersih</span>
+                      <span>Biaya Kurir</span>
                       <b className="green-text">
                         {money(Math.max(0, calc.cash - fee))}
                       </b>
@@ -1505,6 +1515,17 @@ export default function SampPick({
                           lat={tracked.lat}
                           lng={tracked.lng}
                           accuracy={tracked.accuracy}
+                          courierLat={
+                            tracked.courier?.isSharingLocation
+                              ? tracked.courier.lastLat
+                              : null
+                          }
+                          courierLng={
+                            tracked.courier?.isSharingLocation
+                              ? tracked.courier.lastLng
+                              : null
+                          }
+                          courierLabel={tracked.courier?.name || "Kurir"}
                         />
                         <h3>{tracked.address}</h3>
                         <p className="muted">
@@ -1647,12 +1668,79 @@ export default function SampPick({
                             </button>
                           </div>
                         )}
+                        {tracked.weighingStatus === "pending_customer" && (
+                          <div
+                            className="panel"
+                            style={{
+                              marginTop: 12,
+                              padding: 14,
+                              border: "1.5px solid rgba(179, 136, 42, 0.55)",
+                              background: "rgba(179, 136, 42, 0.08)",
+                            }}
+                          >
+                            <span className="tag">KONFIRMASI PERUBAHAN HARGA</span>
+                            <h3 style={{ marginTop: 8 }}>
+                              Hasil Penimbangan Ulang Berbeda dari Estimasi
+                            </h3>
+                            <p className="small-text" style={{ marginTop: 6 }}>
+                              Berat awal:{" "}
+                              <b>
+                                {(tracked.items || [])
+                                  .reduce(
+                                    (s: number, i: any) =>
+                                      s + (i.estimatedWeight || 0),
+                                    0,
+                                  )
+                                  .toFixed(1)}{" "}
+                                kg
+                              </b>{" "}
+                              → Berat aktual:{" "}
+                              <b>{Number(tracked.proposedWeight || 0).toFixed(1)} kg</b>
+                            </p>
+                            <p className="small-text">
+                              Estimasi awal:{" "}
+                              <b>
+                                {money(
+                                  Math.max(
+                                    0,
+                                    (tracked.items || []).reduce(
+                                      (s: number, i: any) =>
+                                        s + i.estimatedWeight * i.priceSnapshot,
+                                      0,
+                                    ) - tracked.fee,
+                                  ),
+                                )}
+                              </b>{" "}
+                              → Nilai baru SampWallet:{" "}
+                              <b>{money(tracked.proposedCash || 0)}</b> (+
+                              {tracked.proposedPoints || 0} SampPoints)
+                            </p>
+                            <button
+                              type="button"
+                              className="button primary full"
+                              style={{ marginTop: 10 }}
+                              disabled={busy}
+                              onClick={() =>
+                                action(
+                                  {
+                                    action: "confirmNewPrice",
+                                    orderId: tracked.id,
+                                  },
+                                  "Harga baru disetujui! Nilai sampah dikreditkan ke SampWallet.",
+                                )
+                              }
+                            >
+                              Setujui &amp; Konfirmasi Harga Baru
+                            </button>
+                          </div>
+                        )}
                         {tracked.status === "Selesai" && (
                           <div className="info-note" style={{ marginTop: 10 }}>
                             <b>Bukti Timbang Resmi:</b> {tracked.actualWeight}{" "}
-                            kg · Hasil bersih <b>{money(tracked.actualCash)}</b>{" "}
-                            (+{tracked.actualPoints} SampPoints, biaya layanan{" "}
-                            {money(tracked.fee)})
+                            kg · Nilai SampWallet{" "}
+                            <b>{money(tracked.actualCash)}</b> (+
+                            {tracked.actualPoints} SampPoints, biaya layanan
+                            penjemputan {money(tracked.fee)})
                           </div>
                         )}
                         <a
@@ -2387,534 +2475,32 @@ export default function SampPick({
                 />
               </>
             )}
-            {page === "courier" && data.user.role === "courier" && (
+            {page === "chat" && (
               <>
                 <Heading
-                  metric={(data.courierTasks || []).length}
-                  metricLabel="Tugas ditugaskan"
-                  eyebrow="RUANG KURIR"
-                  title="Tugas Hari Ini"
-                  desc="Daftar penjemputan, berbagi lokasi GPS lapangan, dan urutan pemberhentian."
+                  metric={(data.orders || []).length}
+                  metricLabel="Percakapan"
+                  eyebrow="KOMUNIKASI DUA ARAH"
+                  title="Chat & Pesan"
+                  desc="Hubungi kurir yang bertugas atau Admin SampPick secara langsung."
                 />
-                <div className="panel" style={{ marginBottom: 18 }}>
-                  <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="button primary"
-                      disabled={busy}
-                      onClick={() => {
-                        if (!navigator.geolocation) {
-                          toast("GPS tidak didukung di perangkat ini.");
-                          return;
-                        }
-                        navigator.geolocation.getCurrentPosition(
-                          (pos) =>
-                            action(
-                              {
-                                action: "updateCourierLocation",
-                                lat: pos.coords.latitude,
-                                lng: pos.coords.longitude,
-                              },
-                              "Lokasi GPS kurir dibagikan ke pesanan aktif.",
-                            ),
-                          () => toast("Izin lokasi ditolak oleh perangkat."),
-                          { enableHighAccuracy: true, timeout: 15000 },
-                        );
-                      }}
-                    >
-                      <LocateFixed size={15} /> Mulai / Perbarui Berbagi Lokasi
-                    </button>
-                    <button
-                      type="button"
-                      className="button outline"
-                      disabled={busy}
-                      onClick={() =>
-                        action(
-                          { action: "stopCourierLocation" },
-                          "Berbagi lokasi dihentikan.",
-                        )
-                      }
-                    >
-                      Hentikan Berbagi Lokasi
-                    </button>
-                  </div>
-                </div>
-                {(data.notifications || []).length > 0 && (
-                  <section className="panel" style={{ marginBottom: 18 }}>
-                    <div className="section-heading">
-                      <h2>
-                        Notifikasi Masuk{" "}
-                        {unreadCount > 0 && (
-                          <span className="tag green">{unreadCount} baru</span>
-                        )}
-                      </h2>
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() =>
-                            action({ action: "readNotifications" }, "Notifikasi ditandai sudah dibaca.")
-                          }
-                        >
-                          Tandai semua dibaca
-                        </button>
-                      )}
-                    </div>
-                    <div className="transactions">
-                      {(data.notifications || []).slice(0, 5).map((n: any) => (
-                        <div className="transaction" key={n.id}>
-                          <span className="transaction-icon">
-                            <Bell size={16} />
-                          </span>
-                          <div>
-                            <b>
-                              {n.title} {!n.isRead && <span className="tag green">Baru</span>}
-                            </b>
-                            <small>
-                              {n.message} · {date(n.createdAt)}
-                            </small>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-                <div className="cards-grid">
-                  {(data.courierTasks || [])
-                    .filter(
-                      (o: any) =>
-                        !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
-                    )
-                    .slice()
-                    .sort(
-                      (a: any, b: any) =>
-                        (a.routeOrder ?? 999) - (b.routeOrder ?? 999),
-                    )
-                    .map((o: any, idx: number, arr: any[]) => (
-                      <section className="panel" key={o.id}>
-                        <div className="row">
-                          <span className="tag green">{o.status}</span>
-                          <span className="tag">
-                            Urutan #{o.routeOrder ?? idx + 1}
-                          </span>
-                        </div>
-                        <h3 style={{ marginTop: 10 }}>SP-{o.id.slice(0, 8)}</h3>
-                        <p className="muted">{o.address}</p>
-                        <p>
-                          {o.officialDate || o.date} ·{" "}
-                          {o.officialSlot || o.slot}
-                        </p>
-                        <p>
-                          {o.customer?.name} ·{" "}
-                          <a href={`tel:${o.customer?.phone}`}>
-                            {o.customer?.phone}
-                          </a>
-                        </p>
-                        <div
-                          className="row"
-                          style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}
-                        >
-                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
-                            o.status,
-                          ) &&
-                            o.status === "Dikonfirmasi" && (
-                              <button
-                                className="button primary"
-                                disabled={busy}
-                                onClick={() =>
-                                  action(
-                                    {
-                                      action: "operate",
-                                      orderId: o.id,
-                                      status: "Menuju lokasi",
-                                    },
-                                    "Status: Menuju lokasi.",
-                                  )
-                                }
-                              >
-                                Berangkat ke Lokasi
-                              </button>
-                            )}
-                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
-                            o.status,
-                          ) &&
-                            o.status === "Menuju lokasi" && (
-                              <button
-                                className="button primary"
-                                disabled={busy}
-                                onClick={() =>
-                                  action(
-                                    {
-                                      action: "operate",
-                                      orderId: o.id,
-                                      status: "Sampah diambil",
-                                    },
-                                    "Status: Sampah diambil.",
-                                  )
-                                }
-                              >
-                                Sampah Diambil
-                              </button>
-                            )}
-                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
-                            o.status,
-                          ) &&
-                            o.status === "Sampah diambil" && (
-                              <button
-                                className="button primary"
-                                disabled={busy}
-                                onClick={() =>
-                                  action(
-                                    {
-                                      action: "operate",
-                                      orderId: o.id,
-                                      status: "Penimbangan",
-                                    },
-                                    "Status: Penimbangan.",
-                                  )
-                                }
-                              >
-                                Mulai Penimbangan
-                              </button>
-                            )}
-                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
-                            o.status,
-                          ) && (
-                            <>
-                              <button
-                                type="button"
-                                className="button outline"
-                                disabled={busy}
-                                onClick={() => {
-                                  setCourierActionOrderId(o.id);
-                                  setCourierActionKind("reschedule");
-                                  setCourierNewDate(o.officialDate || o.date || today);
-                                  setCourierNewSlot(o.officialSlot || o.slot || "08.00–10.00");
-                                  setCourierReason("");
-                                }}
-                              >
-                                Req Ganti Jadwal
-                              </button>
-                              <button
-                                type="button"
-                                className="button outline"
-                                disabled={busy}
-                                onClick={() => {
-                                  setCourierActionOrderId(o.id);
-                                  setCourierActionKind("reassign");
-                                  setCourierReason("");
-                                }}
-                              >
-                                Req Ganti Kurir
-                              </button>
-                              <button
-                                type="button"
-                                className="button outline"
-                                disabled={busy}
-                                onClick={() => {
-                                  setCourierActionOrderId(o.id);
-                                  setCourierActionKind("field");
-                                  setCourierFieldCond("Pelanggan tidak ada di lokasi");
-                                  setCourierReason("");
-                                }}
-                              >
-                                Kondisi Lapangan
-                              </button>
-                              <button
-                                type="button"
-                                className="button outline"
-                                disabled={busy}
-                                onClick={() => {
-                                  setCourierActionOrderId(o.id);
-                                  setCourierActionKind("chat");
-                                  setCourierReason("");
-                                }}
-                              >
-                                Chat
-                              </button>
-                              <button
-                                type="button"
-                                className="button outline"
-                                disabled={busy}
-                                onClick={() => {
-                                  setCourierActionOrderId(o.id);
-                                  setCourierActionKind("fail");
-                                  setCourierReason("");
-                                }}
-                              >
-                                Gagal Jemput
-                              </button>
-                            </>
-                          )}
-                          {idx > 0 && (
-                            <button
-                              type="button"
-                              className="button outline"
-                              disabled={busy}
-                              onClick={() => {
-                                const reordered = [...arr];
-                                const [moved] = reordered.splice(idx, 1);
-                                reordered.splice(idx - 1, 0, moved);
-                                action(
-                                  {
-                                    action: "reorderStops",
-                                    orderIds: reordered.map((x) => x.id),
-                                  },
-                                  "Urutan pemberhentian diperbarui.",
-                                );
-                              }}
-                            >
-                              Naikkan Urutan
-                            </button>
-                          )}
-                        </div>
-                        {(o.events || []).some((e: any) => String(e.note || "").startsWith("[CHAT:")) && (
-                          <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid rgba(120,131,124,0.15)" }}>
-                            <small className="muted">Pesan terbaru:</small>
-                            {(o.events || [])
-                              .filter((e: any) => String(e.note || "").startsWith("[CHAT:"))
-                              .slice(-3)
-                              .map((e: any) => (
-                                <div key={e.id} className="small-text">
-                                  • {String(e.note).replace(/^\[CHAT:[^\]]+\]\s*/, "")}
-                                </div>
-                              ))}
-                          </div>
-                        )}
-                        {courierActionOrderId === o.id && courierActionKind && (
-                          <form
-                            style={{
-                              marginTop: 14,
-                              paddingTop: 12,
-                              borderTop: "1px solid rgba(120,131,124,0.2)",
-                              display: "grid",
-                              gap: 10,
-                            }}
-                            onSubmit={async (e) => {
-                              e.preventDefault();
-                              if (courierActionKind !== "chat" && courierReason.trim().length < 5) {
-                                toast("Isi alasan/keterangan minimal 5 karakter.");
-                                return;
-                              }
-                              let ok = false;
-                              if (courierActionKind === "reschedule") {
-                                ok = await action(
-                                  {
-                                    action: "proposeSchedule",
-                                    orderId: o.id,
-                                    proposedDate: courierNewDate,
-                                    proposedSlot: courierNewSlot,
-                                    reason: courierReason.trim(),
-                                  },
-                                  "Usulan ganti jadwal dikirim (menunggu ACC Owner/Pelanggan).",
-                                );
-                              } else if (courierActionKind === "reassign") {
-                                ok = await action(
-                                  {
-                                    action: "requestCourierChange",
-                                    orderId: o.id,
-                                    reason: courierReason.trim(),
-                                  },
-                                  "Permintaan ganti kurir dikirim (menunggu ACC Owner).",
-                                );
-                              } else if (courierActionKind === "field") {
-                                ok = await action(
-                                  {
-                                    action: "reportFieldIssue",
-                                    orderId: o.id,
-                                    condition: courierFieldCond,
-                                    note: courierReason.trim(),
-                                  },
-                                  "Kondisi lapangan dilaporkan ke Owner & Pelanggan.",
-                                );
-                              } else if (courierActionKind === "chat") {
-                                ok = await action(
-                                  {
-                                    action: "sendOrderChat",
-                                    orderId: o.id,
-                                    target: courierChatTarget,
-                                    message: courierReason.trim(),
-                                  },
-                                  "Pesan terkirim.",
-                                );
-                              } else {
-                                ok = await action(
-                                  {
-                                    action: "failPickup",
-                                    orderId: o.id,
-                                    reason: courierReason.trim(),
-                                  },
-                                  "Penjemputan ditandai gagal & dilaporkan.",
-                                );
-                              }
-                              if (ok) {
-                                setCourierActionOrderId("");
-                                setCourierActionKind("");
-                                setCourierReason("");
-                              }
-                            }}
-                          >
-                            <strong>
-                              {courierActionKind === "reschedule"
-                                ? "Usulkan Ganti Jadwal (Menunggu ACC)"
-                                : courierActionKind === "reassign"
-                                  ? "Minta Penggantian Kurir (Menunggu ACC Owner)"
-                                  : courierActionKind === "field"
-                                    ? "Laporkan Kondisi Lapangan"
-                                    : courierActionKind === "chat"
-                                      ? "Kirim Chat"
-                                      : "Tandai Gagal Jemput"}
-                            </strong>
-                            {courierActionKind === "field" && (
-                              <label className="field">
-                                Kondisi di lokasi
-                                <select
-                                  value={courierFieldCond}
-                                  onChange={(e) => setCourierFieldCond(e.target.value)}
-                                >
-                                  <option value="Pelanggan tidak ada di lokasi">
-                                    Pelanggan tidak ada di lokasi
-                                  </option>
-                                  <option value="Berat / jenis sampah tidak sesuai">
-                                    Berat / jenis sampah tidak sesuai
-                                  </option>
-                                  <option value="Akses lokasi tertutup / sulit dijangkau">
-                                    Akses lokasi tertutup / sulit dijangkau
-                                  </option>
-                                  <option value="Kendala lapangan lainnya">
-                                    Kendala lapangan lainnya
-                                  </option>
-                                </select>
-                              </label>
-                            )}
-                            {courierActionKind === "chat" && (
-                              <label className="field">
-                                Tujuan chat
-                                <select
-                                  value={courierChatTarget}
-                                  onChange={(e) =>
-                                    setCourierChatTarget(e.target.value as "customer" | "operator")
-                                  }
-                                >
-                                  <option value="customer">Pelanggan ({o.customer?.name})</option>
-                                  <option value="operator">Owner / Admin</option>
-                                </select>
-                              </label>
-                            )}
-                            {courierActionKind === "reschedule" && (
-                              <div className="two-fields">
-                                <label className="field">
-                                  Tanggal baru
-                                  <input
-                                    type="date"
-                                    min={today}
-                                    value={courierNewDate}
-                                    onChange={(e) => setCourierNewDate(e.target.value)}
-                                    required
-                                  />
-                                </label>
-                                <label className="field">
-                                  Rentang waktu (WIB)
-                                  <select
-                                    value={courierNewSlot}
-                                    onChange={(e) => setCourierNewSlot(e.target.value)}
-                                  >
-                                    {[
-                                      "08.00–10.00",
-                                      "10.00–12.00",
-                                      "13.00–15.00",
-                                      "15.00–17.00",
-                                    ].map((s) => (
-                                      <option key={s}>{s}</option>
-                                    ))}
-                                  </select>
-                                </label>
-                              </div>
-                            )}
-                            <label className="field">
-                              {courierActionKind === "chat"
-                                ? "Pesan"
-                                : "Alasan / Keterangan (min. 5 karakter)"}
-                              <textarea
-                                value={courierReason}
-                                onChange={(e) => setCourierReason(e.target.value)}
-                                minLength={courierActionKind === "chat" ? 1 : 5}
-                                maxLength={500}
-                                placeholder={
-                                  courierActionKind === "chat"
-                                    ? "Tulis pesan singkat..."
-                                    : "Tuliskan alasan atau kondisi secara singkat..."
-                                }
-                                required
-                              />
-                            </label>
-                            <div className="row" style={{ gap: 8 }}>
-                              <button className="button primary" disabled={busy}>
-                                {busy ? "Mengirim…" : "Kirim"}
-                              </button>
-                              <button
-                                type="button"
-                                className="button outline"
-                                onClick={() => {
-                                  setCourierActionOrderId("");
-                                  setCourierActionKind("");
-                                  setCourierReason("");
-                                }}
-                              >
-                                Tutup
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                      </section>
-                    ))}
-                </div>
-                {(data.courierTasks || []).filter(
-                  (o: any) =>
-                    !["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
-                ).length === 0 && (
-                  <div className="empty compact">
-                    <Truck size={30} />
-                    <h3>Belum ada tugas penjemputan aktif</h3>
-                    <p>
-                      Pesanan akan muncul di sini setelah Admin menugaskan Anda sebagai kurir penjemput.
-                    </p>
-                  </div>
-                )}
-                {(data.courierTasks || []).filter((o: any) =>
-                  ["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
-                ).length > 0 && (
-                  <section className="panel" style={{ marginTop: 18 }}>
-                    <div className="section-heading">
-                      <h2>Riwayat Jemputan Kurir</h2>
-                    </div>
-                    <div className="transactions">
-                      {(data.courierTasks || [])
-                        .filter((o: any) =>
-                          ["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status),
-                        )
-                        .map((o: any) => (
-                          <div className="transaction" key={o.id}>
-                            <span className="transaction-icon">
-                              <History size={16} />
-                            </span>
-                            <div>
-                              <b>
-                                SP-{o.id.slice(0, 8)} · {o.status}
-                              </b>
-                              <small>
-                                {o.officialDate || o.date} ({o.officialSlot || o.slot}) ·{" "}
-                                {o.address}
-                                {o.actualWeight ? ` · ${o.actualWeight} kg` : ""}
-                              </small>
-                            </div>
-                            <span className="tag">{o.customer?.name || "Pelanggan"}</span>
-                          </div>
-                        ))}
-                    </div>
-                  </section>
-                )}
+                <RoleChatPanel
+                  role="customer"
+                  orders={data.orders || []}
+                  busy={busy}
+                  action={action}
+                  initialOrderId={selected}
+                />
               </>
+            )}
+            {page === "courier" && data.user.role === "courier" && (
+              <CourierWorkspace
+                data={data}
+                busy={busy}
+                today={today}
+                action={action}
+                onToast={toast}
+              />
             )}
             {page === "education" && (
               <>

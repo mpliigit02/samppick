@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS orders (
   status TEXT NOT NULL DEFAULT 'Diajukan'
     CHECK (status IN ('Diajukan', 'Dikonfirmasi', 'Menuju lokasi', 'Penimbangan', 'Selesai', 'Dibatalkan')),
   fee INTEGER NOT NULL CHECK (fee >= 0),
+  courier_fee INTEGER NOT NULL DEFAULT 6000 CHECK (courier_fee >= 0),
+  weighing_status TEXT NOT NULL DEFAULT 'none',
+  proposed_weight DOUBLE PRECISION NOT NULL DEFAULT 0,
+  proposed_cash INTEGER NOT NULL DEFAULT 0,
+  proposed_points INTEGER NOT NULL DEFAULT 0,
   actual_weight DOUBLE PRECISION NOT NULL DEFAULT 0,
   actual_cash INTEGER NOT NULL DEFAULT 0,
   actual_points INTEGER NOT NULL DEFAULT 0,

@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { materials as domainMaterials, stages, zones } from "@/lib/domain";
+import { RoleChatPanel } from "@/components/role-chat-panel";
 
 const SLOTS = [
   "08.00–10.00",
@@ -64,6 +65,7 @@ type AdminTab =
   | "orders"
   | "couriers"
   | "users"
+  | "chat"
   | "catalog"
   | "tickets"
   | "reports";
@@ -178,6 +180,11 @@ export function AdminWorkspace({
       (o) => hasPendingCourierChange(o) || hasPendingProposal(o),
     );
     const serviceRevenue = completed.reduce((sum, o) => sum + (o.fee || 0), 0);
+    const totalWalletCredit = completed.reduce((sum, o) => sum + (o.actualCash || 0), 0);
+    const totalCourierFee = completed.reduce(
+      (sum, o) => sum + (o.courierFee ?? 6000),
+      0,
+    );
     const totalWeight = Number(
       completed.reduce((sum, o) => sum + (o.actualWeight || 0), 0).toFixed(1),
     );
@@ -190,6 +197,8 @@ export function AdminWorkspace({
       completedCount: completed.length,
       pendingRequests: pendingRequests.length,
       serviceRevenue,
+      totalWalletCredit,
+      totalCourierFee,
       totalWeight,
       openIssues: openIssues.length,
       pendingWeigh: pendingWeigh.length,
@@ -372,6 +381,7 @@ export function AdminWorkspace({
             ["orders", "Pesanan & Jadwal", Truck],
             ["couriers", "Tim Jemput", Users],
             ["users", "Daftar Pengguna", UserCheck],
+            ["chat", "Chat / Pesan", MessageSquare],
             ["catalog", "Katalog & Tarif", Layers],
             ["tickets", "Bantuan", HelpCircle],
             ["reports", "Laporan", BarChart3],
@@ -457,12 +467,22 @@ export function AdminWorkspace({
                 setTab("orders");
               }}
             >
-              <span className="eyebrow">SELESAI · OMZET LAYANAN</span>
-              <strong>{money(metrics.serviceRevenue)}</strong>
+              <span className="eyebrow">TOTAL KREDIT SAMPWALLET</span>
+              <strong>{money(metrics.totalWalletCredit)}</strong>
               <small>
-                {metrics.completedCount} penjemputan · {metrics.totalWeight} kg
+                {metrics.completedCount} selesai · {metrics.totalWeight} kg
               </small>
             </button>
+            <div className="panel admin-kpi-card">
+              <span className="eyebrow">OMZET LAYANAN PENJEMPUTAN</span>
+              <strong>{money(metrics.serviceRevenue)}</strong>
+              <small>Pendapatan fee jasa penjemputan</small>
+            </div>
+            <div className="panel admin-kpi-card">
+              <span className="eyebrow">TOTAL BIAYA KURIR</span>
+              <strong>{money(metrics.totalCourierFee)}</strong>
+              <small>Total upah kurir tersalurkan</small>
+            </div>
           </div>
 
           <div className="admin-two-col">
@@ -934,6 +954,15 @@ export function AdminWorkspace({
         </section>
       )}
 
+      {tab === "chat" && (
+        <RoleChatPanel
+          role="operator"
+          orders={queue}
+          busy={busy}
+          action={action}
+        />
+      )}
+
       {tab === "catalog" && (
         <div className="admin-two-col">
           <section className="panel">
@@ -1360,29 +1389,48 @@ export function AdminWorkspace({
 
             {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(detailOrder.status) && (
               <div className="panel" style={{ padding: 14, marginTop: 14 }}>
-                <h3>Perkembangan Lapangan & Timbang</h3>
-                {["Sampah diambil", "Penimbangan"].includes(detailOrder.status) ? (
+                <h3>Perkembangan Lapangan &amp; Verifikasi Timbang Ulang</h3>
+                {detailOrder.weighingStatus === "pending_customer" ? (
+                  <div
+                    className="review-box"
+                    style={{
+                      marginTop: 8,
+                      background: "rgba(179, 136, 42, 0.1)",
+                      border: "1px solid rgba(179, 136, 42, 0.35)",
+                    }}
+                  >
+                    <span className="tag">MENUNGGU KONFIRMASI PELANGGAN</span>
+                    <p style={{ marginTop: 6 }}>
+                      Berat aktual terverifikasi: <b>{detailOrder.proposedWeight} kg</b> · Nilai baru:{" "}
+                      <b>{money(detailOrder.proposedCash)}</b> (+{detailOrder.proposedPoints} poin).
+                    </p>
+                  </div>
+                ) : ["Sampah diambil", "Penimbangan"].includes(detailOrder.status) ? (
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget);
                       await action(
                         {
-                          action: "operate",
+                          action: "verifyWeighing",
                           orderId: detailOrder.id,
-                          status: "Selesai",
                           items: detailOrder.items.map((i: any) => ({
                             materialId: i.materialId,
                             weight: Number(f.get(i.materialId)),
                           })),
                         },
-                        "Penimbangan disahkan dan SampWallet dikreditkan.",
+                        "Verifikasi timbangan diproses.",
                       );
                     }}
                   >
+                    {detailOrder.weighingStatus === "submitted" && (
+                      <p className="small-text" style={{ marginBottom: 8 }}>
+                        Kurir sudah mengirim berat timbang ulang ({detailOrder.proposedWeight} kg). Periksa &amp; verifikasi di bawah ini:
+                      </p>
+                    )}
                     {detailOrder.items.map((i: any) => (
                       <label className="field" key={i.id}>
-                        {domainMaterials.find((m) => m.id === i.materialId)?.name} (kg aktual · est.{" "}
+                        {domainMaterials.find((m) => m.id === i.materialId)?.name} (kg aktual · est. awal{" "}
                         {i.estimatedWeight} kg)
                         <input
                           name={i.materialId}
@@ -1390,13 +1438,13 @@ export function AdminWorkspace({
                           step="0.1"
                           min="0"
                           max="100"
-                          defaultValue={i.estimatedWeight}
+                          defaultValue={i.actualWeight ?? i.estimatedWeight}
                           required
                         />
                       </label>
                     ))}
                     <button className="button primary full" disabled={busy}>
-                      Sahkan Timbang & Selesaikan
+                      Verifikasi Berat &amp; Proses Nilai
                     </button>
                   </form>
                 ) : (
