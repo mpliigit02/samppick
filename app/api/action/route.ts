@@ -704,10 +704,22 @@ export async function POST(req: Request) {
             : "Jadwal & kurir dikonfirmasi",
           message: `Jadwal resmi: ${p.officialDate} (${p.officialSlot}). Petugas: ${courier.name} (${courier.phone}).`,
         });
+
+        if (courier.userId) {
+          await tx.insert(notifications).values({
+            userId: courier.userId,
+            orderId: o.id,
+            sender: "sistem",
+            title: isReassign
+              ? "Tugas penjemputan dialihkan ke Anda"
+              : "Tugas penjemputan baru",
+            message: `Jadwal: ${p.officialDate} (${p.officialSlot}) · Lokasi: ${o.address}`,
+          });
+        }
       });
     } else if (b.action === "proposeSchedule") {
-      if (auth.role !== "operator") {
-        return json({ error: "Akses khusus Admin." }, 403);
+      if (auth.role !== "operator" && auth.role !== "courier") {
+        return json({ error: "Akses khusus petugas." }, 403);
       }
       const p = z
         .object({
@@ -733,6 +745,20 @@ export async function POST(req: Request) {
         .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
         .limit(1);
       if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      if (auth.role === "courier") {
+        const [myCourier] = await db
+          .select({ id: couriers.id })
+          .from(couriers)
+          .where(eq(couriers.userId, auth.id))
+          .limit(1);
+        if (!myCourier || o.courierId !== myCourier.id) {
+          return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+        }
+      }
 
       const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
       await db.transaction(async (tx) => {
@@ -758,15 +784,30 @@ export async function POST(req: Request) {
           status: o.status,
           actorId: auth.id,
           reason: p.reason,
-          note: `Usulan jadwal: ${p.proposedDate} (${p.proposedSlot})`,
+          note: `Usulan jadwal (${auth.role === "courier" ? "Kurir" : "Admin"}): ${p.proposedDate} (${p.proposedSlot})`,
         });
         await tx.insert(notifications).values({
           userId: o.userId,
           orderId: o.id,
-          sender: "sistem",
+          sender: auth.role === "courier" ? "driver" : "sistem",
           title: "Usulan perubahan jadwal",
-          message: `Admin mengusulkan jadwal ${p.proposedDate} (${p.proposedSlot}). Alasan: ${p.reason}`,
+          message: `${auth.role === "courier" ? "Kurir" : "Admin"} mengusulkan jadwal ${p.proposedDate} (${p.proposedSlot}). Alasan: ${p.reason}`,
         });
+        if (auth.role === "courier") {
+          const ops = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "operator"));
+          for (const op of ops) {
+            await tx.insert(notifications).values({
+              userId: op.id,
+              orderId: o.id,
+              sender: "driver",
+              title: "Kurir mengusulkan ganti jadwal",
+              message: `SP-${o.id.slice(0, 8)} diusulkan ke ${p.proposedDate} (${p.proposedSlot}). Alasan: ${p.reason}`,
+            });
+          }
+        }
       });
     } else if (b.action === "respondProposal") {
       const p = z
@@ -938,9 +979,23 @@ export async function POST(req: Request) {
       const [o] = await db
         .select()
         .from(orders)
-        .where(eq(orders.id, p.orderId))
+        .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
         .limit(1);
       if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      if (auth.role === "courier") {
+        const [myCourier] = await db
+          .select({ id: couriers.id })
+          .from(couriers)
+          .where(eq(couriers.userId, auth.id))
+          .limit(1);
+        if (!myCourier || o.courierId !== myCourier.id) {
+          return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+        }
+      }
 
       await db.transaction(async (tx) => {
         await tx
@@ -957,9 +1012,94 @@ export async function POST(req: Request) {
           userId: o.userId,
           orderId: o.id,
           sender: "driver",
-          title: "Penjemputan gagal dilakukan",
+          title: "Penjemputan dibatalkan / gagal dilakukan",
           message: `Alasan: ${p.reason}`,
         });
+        if (auth.role === "courier") {
+          const ops = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "operator"));
+          for (const op of ops) {
+            await tx.insert(notifications).values({
+              userId: op.id,
+              orderId: o.id,
+              sender: "driver",
+              title: "Kurir membatalkan penjemputan",
+              message: `SP-${o.id.slice(0, 8)} dibatalkan kurir. Alasan: ${p.reason}`,
+            });
+          }
+        }
+      });
+    } else if (b.action === "requestCourierChange") {
+      if (auth.role !== "courier") {
+        return json({ error: "Akses khusus Kurir." }, 403);
+      }
+      const p = z
+        .object({
+          orderId: z.string().uuid(),
+          reason: z
+            .string()
+            .trim()
+            .min(5, "Alasan penggantian minimal 5 karakter.")
+            .max(300),
+        })
+        .parse(b);
+
+      const [myCourier] = await db
+        .select()
+        .from(couriers)
+        .where(eq(couriers.userId, auth.id))
+        .limit(1);
+      if (!myCourier) {
+        return json({ error: "Profil kurir belum ditautkan." }, 404);
+      }
+
+      const [o] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
+        .limit(1);
+      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+      if (o.courierId !== myCourier.id) {
+        return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+      }
+      if (["Selesai", "Dibatalkan", "Gagal jemput"].includes(o.status)) {
+        throw Error("Pesanan sudah berakhir.");
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(orders)
+          .set({ courierId: null, status: "Diajukan" })
+          .where(eq(orders.id, o.id));
+        await tx.insert(events).values({
+          orderId: o.id,
+          status: "Diajukan",
+          actorId: auth.id,
+          reason: p.reason,
+          note: `Kurir ${myCourier.name} meminta penggantian kurir`,
+        });
+        await tx.insert(notifications).values({
+          userId: o.userId,
+          orderId: o.id,
+          sender: "sistem",
+          title: "Penjadwalan ulang kurir",
+          message: `Admin sedang menugaskan kurir pengganti untuk pesanan SP-${o.id.slice(0, 8)}.`,
+        });
+        const ops = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.role, "operator"));
+        for (const op of ops) {
+          await tx.insert(notifications).values({
+            userId: op.id,
+            orderId: o.id,
+            sender: "driver",
+            title: "Kurir meminta ganti petugas",
+            message: `${myCourier.name} melepas SP-${o.id.slice(0, 8)}. Alasan: ${p.reason}`,
+          });
+        }
       });
     } else if (
       b.action === "updateCourierLocation" ||

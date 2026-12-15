@@ -144,6 +144,13 @@ export default function SampPick({
     [answers, setAnswers] = useState<string[]>(["", "", ""]),
     [confirmAction, setConfirmAction] = useState<any>(null);
   const [selectedDay, setSelectedDay] = useState("");
+  const [courierActionOrderId, setCourierActionOrderId] = useState("");
+  const [courierActionKind, setCourierActionKind] = useState<
+    "" | "fail" | "reschedule" | "reassign"
+  >("");
+  const [courierReason, setCourierReason] = useState("");
+  const [courierNewDate, setCourierNewDate] = useState("");
+  const [courierNewSlot, setCourierNewSlot] = useState("08.00–10.00");
   const toast = (s: string) => {
     setMessage(s);
   };
@@ -2297,6 +2304,71 @@ export default function SampPick({
                                 Sampah Diambil
                               </button>
                             )}
+                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
+                            o.status,
+                          ) &&
+                            o.status === "Sampah diambil" && (
+                              <button
+                                className="button primary"
+                                disabled={busy}
+                                onClick={() =>
+                                  action(
+                                    {
+                                      action: "operate",
+                                      orderId: o.id,
+                                      status: "Penimbangan",
+                                    },
+                                    "Status: Penimbangan.",
+                                  )
+                                }
+                              >
+                                Mulai Penimbangan
+                              </button>
+                            )}
+                          {!["Selesai", "Dibatalkan", "Gagal jemput"].includes(
+                            o.status,
+                          ) && (
+                            <>
+                              <button
+                                type="button"
+                                className="button outline"
+                                disabled={busy}
+                                onClick={() => {
+                                  setCourierActionOrderId(o.id);
+                                  setCourierActionKind("reschedule");
+                                  setCourierNewDate(o.officialDate || o.date || today);
+                                  setCourierNewSlot(o.officialSlot || o.slot || "08.00–10.00");
+                                  setCourierReason("");
+                                }}
+                              >
+                                Req Ganti Jadwal
+                              </button>
+                              <button
+                                type="button"
+                                className="button outline"
+                                disabled={busy}
+                                onClick={() => {
+                                  setCourierActionOrderId(o.id);
+                                  setCourierActionKind("reassign");
+                                  setCourierReason("");
+                                }}
+                              >
+                                Req Ganti Kurir
+                              </button>
+                              <button
+                                type="button"
+                                className="button outline"
+                                disabled={busy}
+                                onClick={() => {
+                                  setCourierActionOrderId(o.id);
+                                  setCourierActionKind("fail");
+                                  setCourierReason("");
+                                }}
+                              >
+                                Batalkan
+                              </button>
+                            </>
+                          )}
                           {idx > 0 && (
                             <button
                               type="button"
@@ -2319,9 +2391,137 @@ export default function SampPick({
                             </button>
                           )}
                         </div>
+                        {courierActionOrderId === o.id && courierActionKind && (
+                          <form
+                            style={{
+                              marginTop: 14,
+                              paddingTop: 12,
+                              borderTop: "1px solid rgba(120,131,124,0.2)",
+                              display: "grid",
+                              gap: 10,
+                            }}
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              if (courierReason.trim().length < 5) {
+                                toast("Isi alasan minimal 5 karakter.");
+                                return;
+                              }
+                              let ok = false;
+                              if (courierActionKind === "reschedule") {
+                                ok = await action(
+                                  {
+                                    action: "proposeSchedule",
+                                    orderId: o.id,
+                                    proposedDate: courierNewDate,
+                                    proposedSlot: courierNewSlot,
+                                    reason: courierReason.trim(),
+                                  },
+                                  "Usulan ganti jadwal dikirim ke pelanggan & Admin.",
+                                );
+                              } else if (courierActionKind === "reassign") {
+                                ok = await action(
+                                  {
+                                    action: "requestCourierChange",
+                                    orderId: o.id,
+                                    reason: courierReason.trim(),
+                                  },
+                                  "Permintaan ganti kurir dikirim ke Admin.",
+                                );
+                              } else {
+                                ok = await action(
+                                  {
+                                    action: "failPickup",
+                                    orderId: o.id,
+                                    reason: courierReason.trim(),
+                                  },
+                                  "Penjemputan dibatalkan & dilaporkan.",
+                                );
+                              }
+                              if (ok) {
+                                setCourierActionOrderId("");
+                                setCourierActionKind("");
+                                setCourierReason("");
+                              }
+                            }}
+                          >
+                            <strong>
+                              {courierActionKind === "reschedule"
+                                ? "Usulkan Ganti Jadwal"
+                                : courierActionKind === "reassign"
+                                  ? "Minta Penggantian Kurir"
+                                  : "Batalkan / Gagal Jemput"}
+                            </strong>
+                            {courierActionKind === "reschedule" && (
+                              <div className="two-fields">
+                                <label className="field">
+                                  Tanggal baru
+                                  <input
+                                    type="date"
+                                    min={today}
+                                    value={courierNewDate}
+                                    onChange={(e) => setCourierNewDate(e.target.value)}
+                                    required
+                                  />
+                                </label>
+                                <label className="field">
+                                  Rentang waktu (WIB)
+                                  <select
+                                    value={courierNewSlot}
+                                    onChange={(e) => setCourierNewSlot(e.target.value)}
+                                  >
+                                    {[
+                                      "08.00–10.00",
+                                      "10.00–12.00",
+                                      "13.00–15.00",
+                                      "15.00–17.00",
+                                    ].map((s) => (
+                                      <option key={s}>{s}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                            )}
+                            <label className="field">
+                              Alasan (min. 5 karakter)
+                              <textarea
+                                value={courierReason}
+                                onChange={(e) => setCourierReason(e.target.value)}
+                                minLength={5}
+                                maxLength={300}
+                                placeholder="Tuliskan alasan secara singkat..."
+                                required
+                              />
+                            </label>
+                            <div className="row" style={{ gap: 8 }}>
+                              <button className="button primary" disabled={busy}>
+                                {busy ? "Mengirim…" : "Kirim"}
+                              </button>
+                              <button
+                                type="button"
+                                className="button outline"
+                                onClick={() => {
+                                  setCourierActionOrderId("");
+                                  setCourierActionKind("");
+                                  setCourierReason("");
+                                }}
+                              >
+                                Tutup
+                              </button>
+                            </div>
+                          </form>
+                        )}
                       </section>
                     ))}
                 </div>
+                {(data.courierTasks || []).length === 0 && (
+                  <div className="empty compact">
+                    <Truck size={30} />
+                    <h3>Belum ada tugas penjemputan</h3>
+                    <p>
+                      Pesanan akan muncul di sini setelah Admin menugaskan Anda sebagai kurir penjemput.
+                    </p>
+                  </div>
+                )}
               </>
             )}
             {page === "education" && (
