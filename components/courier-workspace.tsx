@@ -794,6 +794,8 @@ export function CourierWorkspace({
       {tab === "chat" && (
         <RoleChatPanel
           role="courier"
+          currentUserId={data.user?.id || ""}
+          privateChats={data.privateChats || []}
           orders={tasks}
           busy={busy}
           action={action}

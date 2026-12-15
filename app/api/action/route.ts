@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
+  chatMessages,
   claims,
   couriers,
   events,
@@ -36,9 +37,9 @@ function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number):
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(toRad(lat1)) *
-      Math.cos(toRad(lat2)) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
+    Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) *
+    Math.sin(dLng / 2);
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -154,6 +155,7 @@ async function snapshot(c: Context) {
         courier: assigned
           ? {
             id: assigned.id,
+            userId: assigned.userId,
             name: assigned.name,
             phone: assigned.phone,
             vehicle: assigned.vehicle,
@@ -315,33 +317,33 @@ async function snapshot(c: Context) {
   const operatorUsers =
     user.role === "operator"
       ? (
-          await db
-            .select({
-              id: users.id,
-              name: users.name,
-              email: users.email,
-              phone: users.phone,
-              address: users.address,
-              role: users.role,
-              quizPassed: users.quizPassed,
-              createdAt: users.createdAt,
-            })
-            .from(users)
-            .where(eq(users.role, "customer"))
-            .orderBy(desc(users.createdAt))
-        ).map((u) => {
-          const userOrders = operatorQueue.filter((o) => o.userId === u.id);
-          const completed = userOrders.filter((o) => o.status === "Selesai");
-          return {
-            ...u,
-            totalOrders: userOrders.length,
-            completedOrders: completed.length,
-            totalWeight: Number(
-              completed.reduce((sum, o) => sum + (o.actualWeight || 0), 0).toFixed(1),
-            ),
-            lastOrderAt: userOrders[0]?.createdAt || null,
-          };
-        })
+        await db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            phone: users.phone,
+            address: users.address,
+            role: users.role,
+            quizPassed: users.quizPassed,
+            createdAt: users.createdAt,
+          })
+          .from(users)
+          .where(eq(users.role, "customer"))
+          .orderBy(desc(users.createdAt))
+      ).map((u) => {
+        const userOrders = operatorQueue.filter((o) => o.userId === u.id);
+        const completed = userOrders.filter((o) => o.status === "Selesai");
+        return {
+          ...u,
+          totalOrders: userOrders.length,
+          completedOrders: completed.length,
+          totalWeight: Number(
+            completed.reduce((sum, o) => sum + (o.actualWeight || 0), 0).toFixed(1),
+          ),
+          lastOrderAt: userOrders[0]?.createdAt || null,
+        };
+      })
       : [];
 
   const todayWib = new Intl.DateTimeFormat("en-CA", {
@@ -355,18 +357,41 @@ async function snapshot(c: Context) {
   const courierStats =
     user.role === "courier"
       ? {
-          todayEarnings: todayCompletedTasks.reduce(
-            (sum, o) => sum + (o.courierFee ?? 6000),
-            0,
-          ),
-          totalEarnings: completedCourierTasks.reduce(
-            (sum, o) => sum + (o.courierFee ?? 6000),
-            0,
-          ),
-          todayCompleted: todayCompletedTasks.length,
-          totalCompleted: completedCourierTasks.length,
-        }
+        todayEarnings: todayCompletedTasks.reduce(
+          (sum, o) => sum + (o.courierFee ?? 6000),
+          0,
+        ),
+        totalEarnings: completedCourierTasks.reduce(
+          (sum, o) => sum + (o.courierFee ?? 6000),
+          0,
+        ),
+        todayCompleted: todayCompletedTasks.length,
+        totalCompleted: completedCourierTasks.length,
+      }
       : null;
+
+  const privateChats =
+    user.role === "operator"
+      ? await db
+          .select()
+          .from(chatMessages)
+          .where(
+            or(
+              eq(chatMessages.senderRole, "operator"),
+              eq(chatMessages.recipientRole, "operator"),
+            ),
+          )
+          .orderBy(asc(chatMessages.createdAt))
+      : await db
+          .select()
+          .from(chatMessages)
+          .where(
+            or(
+              eq(chatMessages.senderId, auth.id),
+              eq(chatMessages.recipientId, auth.id),
+            ),
+          )
+          .orderBy(asc(chatMessages.createdAt));
 
   return {
     operatorQueue,
@@ -377,6 +402,7 @@ async function snapshot(c: Context) {
     courierProfile: myCourier,
     courierStats,
     courierTasks,
+    privateChats,
     user,
     orders: hydrated,
     claims: cs,
@@ -1517,34 +1543,125 @@ export async function POST(req: Request) {
           password: rawPassword,
         },
       };
-    } else if (b.action === "sendOrderChat") {
+    } else if (b.action === "sendPrivateChat") {
       const p = z
         .object({
-          orderId: z.string().uuid(),
-          target: z.enum(["customer", "courier", "operator"]),
-          message: z.string().trim().min(1, "Pesan wajib diisi.").max(500),
+          targetRole: z.enum(["customer", "courier", "operator"]),
+          recipientUserId: z.string().uuid().optional(),
+          orderId: z.string().uuid().optional(),
+          message: z.string().trim().min(1, "Pesan wajib diisi.").max(1000),
         })
         .parse(b);
 
-      const [o] = await db
-        .select()
-        .from(orders)
-        .where(and(eq(orders.id, p.orderId), isNull(orders.deletedAt)))
-        .limit(1);
-      if (!o) return json({ error: "Pesanan tidak ditemukan." }, 404);
+      let recipientId = "";
+      let recipientRole: "customer" | "courier" | "operator" = p.targetRole;
+      let orderId: string | null = null;
+      let threadKey = "";
 
-      if (auth.role === "customer" && o.userId !== auth.id) {
-        return json({ error: "Akses ditolak." }, 403);
-      }
-      if (auth.role === "courier") {
-        const [mc] = await db
-          .select({ id: couriers.id })
-          .from(couriers)
-          .where(eq(couriers.userId, auth.id))
-          .limit(1);
-        if (!mc || o.courierId !== mc.id) {
-          return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+      if (auth.role === "customer") {
+        if (p.targetRole === "operator") {
+          const [op] = await db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "operator"))
+            .orderBy(asc(users.createdAt))
+            .limit(1);
+          if (!op) return json({ error: "Admin belum tersedia." }, 404);
+          recipientId = op.id;
+          recipientRole = "operator";
+          threadKey = `direct:operator:${auth.id}`;
+        } else if (p.targetRole === "courier") {
+          if (!p.orderId) {
+            return json({ error: "Pilih pesanan terlebih dahulu." }, 400);
+          }
+          const [o] = await db
+            .select()
+            .from(orders)
+            .where(
+              and(
+                eq(orders.id, p.orderId),
+                eq(orders.userId, auth.id),
+                isNull(orders.deletedAt),
+              ),
+            )
+            .limit(1);
+          if (!o || !o.courierId) {
+            return json({ error: "Pesanan belum memiliki kurir." }, 403);
+          }
+          const [cRow] = await db
+            .select({ userId: couriers.userId })
+            .from(couriers)
+            .where(eq(couriers.id, o.courierId))
+            .limit(1);
+          if (!cRow?.userId) {
+            return json({ error: "Akun kurir belum ditautkan." }, 404);
+          }
+          recipientId = cRow.userId;
+          recipientRole = "courier";
+          orderId = o.id;
+          const pair = [auth.id, recipientId].sort().join(":");
+          threadKey = `order:${o.id}:pair:${pair}`;
+        } else {
+          return json({ error: "Akses ditolak." }, 403);
         }
+      } else if (auth.role === "courier") {
+        if (p.targetRole === "operator") {
+          const [op] = await db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "operator"))
+            .orderBy(asc(users.createdAt))
+            .limit(1);
+          if (!op) return json({ error: "Admin belum tersedia." }, 404);
+          recipientId = op.id;
+          recipientRole = "operator";
+          threadKey = `direct:operator:${auth.id}`;
+        } else if (p.targetRole === "customer") {
+          if (!p.orderId) {
+            return json({ error: "Pilih tugas pelanggan terlebih dahulu." }, 400);
+          }
+          const mc = await getActiveCourierForUser(db, auth.id);
+          if (!mc) return json({ error: "Profil kurir belum ditautkan." }, 404);
+          const [o] = await db
+            .select()
+            .from(orders)
+            .where(
+              and(
+                eq(orders.id, p.orderId),
+                eq(orders.courierId, mc.id),
+                isNull(orders.deletedAt),
+              ),
+            )
+            .limit(1);
+          if (!o) {
+            return json({ error: "Pesanan ini bukan tugas Anda." }, 403);
+          }
+          recipientId = o.userId;
+          recipientRole = "customer";
+          orderId = o.id;
+          const pair = [auth.id, recipientId].sort().join(":");
+          threadKey = `order:${o.id}:pair:${pair}`;
+        } else {
+          return json({ error: "Akses ditolak." }, 403);
+        }
+      } else if (auth.role === "operator") {
+        if (p.targetRole !== "customer" && p.targetRole !== "courier") {
+          return json({ error: "Target penerima tidak valid." }, 400);
+        }
+        if (!p.recipientUserId) {
+          return json({ error: "Pilih akun penerima terlebih dahulu." }, 400);
+        }
+        const [targetUser] = await db
+          .select({ id: users.id, role: users.role })
+          .from(users)
+          .where(eq(users.id, p.recipientUserId))
+          .limit(1);
+        if (!targetUser || targetUser.role !== p.targetRole) {
+          return json({ error: "Akun penerima tidak ditemukan." }, 404);
+        }
+        recipientId = targetUser.id;
+        recipientRole = p.targetRole;
+        threadKey = `direct:operator:${targetUser.id}`;
       }
 
       const senderLabel =
@@ -1555,37 +1672,17 @@ export async function POST(req: Request) {
             : `Pelanggan (${auth.name || "Warga"})`;
 
       await db.transaction(async (tx) => {
-        await tx.insert(events).values({
-          orderId: o.id,
-          status: o.status,
-          actorId: auth.id,
-          note: `[CHAT:${auth.role}->${p.target}] ${senderLabel}: ${p.message}`,
+        await tx.insert(chatMessages).values({
+          threadKey,
+          orderId,
+          senderId: auth.id,
+          senderRole: auth.role,
+          recipientId,
+          recipientRole,
+          message: p.message,
         });
 
-        if (p.target === "customer") {
-          await tx.insert(notifications).values({
-            userId: o.userId,
-            orderId: o.id,
-            sender: auth.role === "courier" ? "driver" : "sistem",
-            title: `Pesan dari ${senderLabel}`,
-            message: p.message,
-          });
-        } else if (p.target === "courier" && o.courierId) {
-          const [cRow] = await tx
-            .select({ userId: couriers.userId })
-            .from(couriers)
-            .where(eq(couriers.id, o.courierId))
-            .limit(1);
-          if (cRow?.userId) {
-            await tx.insert(notifications).values({
-              userId: cRow.userId,
-              orderId: o.id,
-              sender: "sistem",
-              title: `Pesan dari ${senderLabel} (SP-${o.id.slice(0, 8)})`,
-              message: p.message,
-            });
-          }
-        } else if (p.target === "operator") {
+        if (recipientRole === "operator") {
           const ops = await tx
             .select({ id: users.id })
             .from(users)
@@ -1593,12 +1690,20 @@ export async function POST(req: Request) {
           for (const op of ops) {
             await tx.insert(notifications).values({
               userId: op.id,
-              orderId: o.id,
+              orderId,
               sender: auth.role === "courier" ? "driver" : "sistem",
-              title: `Chat ${senderLabel} (SP-${o.id.slice(0, 8)})`,
+              title: `Pesan Privat dari ${senderLabel}`,
               message: p.message,
             });
           }
+        } else {
+          await tx.insert(notifications).values({
+            userId: recipientId,
+            orderId,
+            sender: auth.role === "courier" ? "driver" : "sistem",
+            title: `Pesan Privat dari ${senderLabel}`,
+            message: p.message,
+          });
         }
       });
     } else if (

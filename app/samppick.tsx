@@ -1795,59 +1795,16 @@ export default function SampPick({
                           <button className="text-button" onClick={refresh}>
                             <RefreshCw size={15} /> Perbarui
                           </button>
-                        </div>
-                        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(120,131,124,0.2)" }}>
-                          <h3>Chat dengan Kurir &amp; Admin</h3>
-                          <div className="transactions" style={{ marginTop: 8, maxHeight: 160, overflowY: "auto" }}>
-                            {(tracked.events || [])
-                              .filter((e: any) => String(e.note || "").startsWith("[CHAT:"))
-                              .map((e: any) => (
-                                <div className="transaction" key={e.id}>
-                                  <div>
-                                    <b>{String(e.note).replace(/^\[CHAT:[^\]]+\]\s*/, "")}</b>
-                                    <small>{date(e.createdAt)}</small>
-                                  </div>
-                                </div>
-                              ))}
-                          </div>
-                          <form
-                            style={{ marginTop: 8, display: "grid", gap: 8 }}
-                            onSubmit={async (e) => {
-                              e.preventDefault();
-                              if (!customerChatMsg.trim()) return;
-                              const ok = await action(
-                                {
-                                  action: "sendOrderChat",
-                                  orderId: tracked.id,
-                                  target: customerChatTarget,
-                                  message: customerChatMsg.trim(),
-                                },
-                                "Pesan terkirim.",
-                              );
-                              if (ok) setCustomerChatMsg("");
+                        <button
+                            type="button"
+                            className="button outline"
+                            onClick={() => {
+                              setSelected(tracked.id);
+                              go("chat");
                             }}
                           >
-                            <div className="two-fields">
-                              <select
-                                value={customerChatTarget}
-                                onChange={(e) => setCustomerChatTarget(e.target.value as "courier" | "operator")}
-                              >
-                                <option value="operator">Kirim ke Admin/Owner</option>
-                                {tracked.courier && (
-                                  <option value="courier">Kirim ke Kurir ({tracked.courier.name})</option>
-                                )}
-                              </select>
-                              <input
-                                value={customerChatMsg}
-                                onChange={(e) => setCustomerChatMsg(e.target.value)}
-                                placeholder="Tulis pesan untuk kurir atau admin…"
-                                required
-                              />
-                            </div>
-                            <button className="button outline" disabled={busy}>
-                              <Send size={14} /> Kirim Pesan
-                            </button>
-                          </form>
+                            <MessageSquare size={15} /> Buka Chat Privat
+                          </button>
                         </div>
                       </section>
                       <section className="panel">
@@ -2486,6 +2443,8 @@ export default function SampPick({
                 />
                 <RoleChatPanel
                   role="customer"
+                  currentUserId={data.user?.id || ""}
+                  privateChats={data.privateChats || []}
                   orders={data.orders || []}
                   busy={busy}
                   action={action}

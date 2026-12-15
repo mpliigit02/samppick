@@ -149,6 +149,22 @@ CREATE TABLE IF NOT EXISTS ewallet_transactions (
 );
 CREATE INDEX IF NOT EXISTS ewallet_tx_user_id_idx ON ewallet_transactions(user_id);
 
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  thread_key TEXT NOT NULL,
+  order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
+  sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sender_role TEXT NOT NULL CHECK (sender_role IN ('customer', 'courier', 'operator')),
+  recipient_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_role TEXT NOT NULL CHECK (recipient_role IN ('customer', 'courier', 'operator')),
+  message TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS chat_messages_thread_key_idx ON chat_messages(thread_key);
+CREATE INDEX IF NOT EXISTS chat_messages_sender_id_idx ON chat_messages(sender_id);
+CREATE INDEX IF NOT EXISTS chat_messages_recipient_id_idx ON chat_messages(recipient_id);
+
 -- Initial Seed DML
 INSERT INTO waste_materials (id, name, category, price, points, preparation) VALUES
   ('pet', 'Botol plastik PET', 'Plastik', 3500, 35, 'Kosongkan, bilas, lalu pipihkan. Lepaskan tutup botol.'),

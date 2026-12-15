@@ -957,7 +957,11 @@ export function AdminWorkspace({
       {tab === "chat" && (
         <RoleChatPanel
           role="operator"
+          currentUserId={data.user?.id || ""}
+          privateChats={data.privateChats || []}
           orders={queue}
+          customers={operatorUsers}
+          couriers={couriers}
           busy={busy}
           action={action}
         />
@@ -1679,69 +1683,6 @@ export function AdminWorkspace({
                   ))}
               </div>
             )}
-
-            <div className="panel" style={{ padding: 14, marginTop: 14 }}>
-              <h3>
-                <MessageSquare size={15} style={{ display: "inline", marginRight: 6 }} />
-                Chat Pesanan (Owner ↔ Pelanggan / Kurir)
-              </h3>
-              <div className="transactions" style={{ marginTop: 8, maxHeight: 180, overflowY: "auto" }}>
-                {(detailOrder.events || [])
-                  .filter((e: any) => String(e.note || "").startsWith("[CHAT:"))
-                  .map((e: any) => (
-                    <div className="transaction" key={e.id}>
-                      <div>
-                        <b>{String(e.note).replace(/^\[CHAT:[^\]]+\]\s*/, "")}</b>
-                        <small>{shortDate(e.createdAt)}</small>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-              <form
-                style={{ marginTop: 10, display: "grid", gap: 8 }}
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!chatMsg.trim()) return;
-                  const ok = await action(
-                    {
-                      action: "sendOrderChat",
-                      orderId: detailOrder.id,
-                      target: chatTarget,
-                      message: chatMsg.trim(),
-                    },
-                    "Pesan terkirim.",
-                  );
-                  if (ok) setChatMsg("");
-                }}
-              >
-                <div className="two-fields">
-                  <label className="field">
-                    Kirim ke
-                    <select
-                      value={chatTarget}
-                      onChange={(e) => setChatTarget(e.target.value as "customer" | "courier")}
-                    >
-                      <option value="customer">Pelanggan ({detailOrder.customer?.name})</option>
-                      {detailOrder.courierId && (
-                        <option value="courier">Kurir ({detailOrder.courier?.name})</option>
-                      )}
-                    </select>
-                  </label>
-                  <label className="field">
-                    Pesan
-                    <input
-                      value={chatMsg}
-                      onChange={(e) => setChatMsg(e.target.value)}
-                      placeholder="Tulis pesan untuk pelanggan atau kurir…"
-                      required
-                    />
-                  </label>
-                </div>
-                <button className="button primary" disabled={busy}>
-                  <Send size={14} /> Kirim Pesan
-                </button>
-              </form>
-            </div>
 
             <div className="panel" style={{ padding: 14, marginTop: 14 }}>
               <h3>Catatan Internal (Hanya Admin)</h3>

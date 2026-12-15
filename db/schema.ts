@@ -405,6 +405,41 @@ export const ewalletTransactions = pgTable(
   ],
 );
 
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    threadKey: text("thread_key").notNull(),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "set null" }),
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    senderRole: text("sender_role").notNull(),
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recipientRole: text("recipient_role").notNull(),
+    message: text("message").notNull(),
+    isRead: boolean("is_read").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("chat_messages_thread_key_idx").on(t.threadKey),
+    index("chat_messages_sender_id_idx").on(t.senderId),
+    index("chat_messages_recipient_id_idx").on(t.recipientId),
+    check(
+      "chat_messages_sender_role_check",
+      sql`${t.senderRole} IN ('customer', 'courier', 'operator')`,
+    ),
+    check(
+      "chat_messages_recipient_role_check",
+      sql`${t.recipientRole} IN ('customer', 'courier', 'operator')`,
+    ),
+  ],
+);
+
 
 
 
