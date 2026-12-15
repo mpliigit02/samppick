@@ -123,10 +123,28 @@ export function PortalLogin({ portal }: { portal: PortalType }) {
           </button>
         </form>
 
-        <div style={{ marginTop: 18, textAlign: "center" }}>
+        <div
+          style={{
+            marginTop: 18,
+            display: "flex",
+            justifyContent: "center",
+            gap: 16,
+            flexWrap: "wrap",
+          }}
+        >
           <Link href={meta.altLinkHref} className="text-button">
             {meta.altLinkLabel}
           </Link>
+          {portal !== "courier" && (
+            <Link href="/kurir/login" className="text-button">
+              Portal Kurir
+            </Link>
+          )}
+          {portal !== "operator" && (
+            <Link href="/admin/login" className="text-button">
+              Portal Admin
+            </Link>
+          )}
         </div>
       </div>
     </div>
